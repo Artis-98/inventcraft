@@ -431,6 +431,24 @@ def callouts_of(document, by_size: bool = False) -> List[Callout]:
                 if m.internal:
                     out.append(Callout(called(size, m.pitch, m.left_hand),
                                        m.radius, m))
+        elif kind == "hole" and f.hole_type == "forming" and not f.error:
+            # Locate the pilot and its copies like a tapped bore, but keep
+            # this axis out of the part's drawn and saved thread marks.
+            sketch = document.sketch(f.sketch_id)
+            screw = holes.find(f.size)
+            if sketch is None or screw is None:
+                continue
+            process = f.process
+            if process == "auto":
+                from .materials import library
+                material = library().material(document.material)
+                process = "machine" if getattr(material, "category", "") == "Metal" else "print"
+            radius = holes.sized("forming", f.size, process=process)["diameter"] / 2
+            for pid in f.centres(sketch):
+                point = sketch.points[pid]
+                axis = Mark(sketch.plane.to_3d(point.x, point.y),
+                            sketch.plane.normal, radius, 0, 0, internal=True)
+                out.append(Callout(screw.size + " thread forming", radius, axis))
         elif kind == "hole" and f.hole_type == "tapped":
             screw = holes.find(f.size)
             if screw is None:

@@ -45,6 +45,14 @@ def notes(doc):
             threads=threads.callouts_of(doc)))
 
 
+forming = dict(hole_type="forming", size="M3", process="print")
+doc = part(((-30, 0), forming), ((30, 0), dict(diameter="2.6")))
+check("forming pilot and equal plain bore stay separate", notes(doc) == [
+    "M3 thread forming THRU (Ø2.6)", "Ø2.6 THRU, M2 clearance"], notes(doc))
+doc = part(((0, 0), dict(forming, process="machine", through=False, depth="8")))
+check("machined forming pilot keeps its depth",
+      notes(doc) == ["M3 thread forming DEPTH 8 (Ø2.5)"], notes(doc))
+
 SUNK = dict(hole_type="countersink", diameter="5", cb_diameter="10",
             cs_angle="90")
 for reverse in (False, True):

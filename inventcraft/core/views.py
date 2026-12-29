@@ -872,7 +872,8 @@ def hole_notes(shape, direction, up, middle=(0.0, 0.0), scale: float = 1.0,
         if tapped is None:
             text += run
         else:
-            deep = tapped.mark.length if tapped.mark else v1 - v0
+            # A forming pilot has no pre-cut thread or separate thread depth.
+            deep = (tapped.mark.length if tapped.mark else 0) or (v1 - v0)
             whole = deep > v1 - v0 - 0.05
             major = re.match(r"M([\d.]+)", tapped.text)
             drilled = "" if whole else run
