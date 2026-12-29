@@ -947,7 +947,27 @@ def extend_to(shape: TopoDS_Shape, edges: Sequence[TopoDS_Shape],
     keep = [p for p in pieces if side_of(tool, inside_point(p)) == home]
     if not keep:
         raise KernelError("the surface is all on the far side of that")
-    return quilt(keep)
+    made = quilt(keep)
+    if whole and _runs_past(shape, grown, made):
+        raise KernelError("the surface does not meet it past that edge: it "
+                          "lies the other way")
+    return made
+
+
+def _runs_past(shape, grown, made) -> bool:
+    """Whether some of the far end of what was grown is still there after
+    the cut: an edge whose run never met what it was to go up to."""
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    for edge in free_edges(grown):
+        apart = BRepExtrema_DistShapeShape(edge, shape)
+        if not apart.IsDone() or apart.Value() < 1e-6:
+            continue                    # a side of it, from the old edge on
+        spots, _straight = _along(TopoDS.Edge_s(edge))
+        middle = (spots[0][0] + spots[-1][0]) / 2 if len(spots) == 2 \
+            else spots[len(spots) // 2][0]
+        if nearest(made, middle)[0] < 1e-6:
+            return True
+    return False
 
 
 # ----------------------------------------------------------------- sculpt
