@@ -330,6 +330,26 @@ print("a click on nothing")
 win.viewport.empty_clicked.emit()
 check("forgets the picks", not m.picks)
 
+print("the part changes while its numbers are on show")
+m.take(face(0, 5, 20))
+rebuilt = value("pick0", "Area")
+win.rebuild()
+pump()
+check("built again and nothing else: they stay",
+      near(value("pick0", "Area"), rebuilt), m.sections())
+win.document.features[1].distance = "50"
+win.rebuild()
+pump()
+check("made taller: the old area is gone", not m.picks, m.sections())
+part = win.document.shape
+m.take(face(0, 5, 25))
+check("picked again, the new one", near(value("pick0", "Area"), 500),
+      m.sections())
+win.document.features[1].distance = "40"
+win.rebuild()
+pump()
+part = win.document.shape
+
 print("folding")
 m.take(edge(0, 0, 20))
 m.take(edge(100, 10, 20))

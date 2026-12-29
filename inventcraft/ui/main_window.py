@@ -6597,6 +6597,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.run_rules()
         self.draw_cog()
         self._simulations_changed()
+        if self.measure_dialog is not None:
+            self.measure_dialog.model_changed()
 
     # -- View, Centre of Gravity ------------------------------------------------
 

@@ -695,6 +695,22 @@ class MeasureDialog(QtWidgets.QDialog):
         self.take_datum(found)
         return True
 
+    def model_changed(self) -> None:
+        """The part was built again.  A pick on its body as it was before
+        would go on giving the old numbers: it is let go."""
+        if not self.picks or not getattr(self.host, "in_part", False):
+            return
+        document = self.host.document
+        whole = [s for s in (document.shape, getattr(
+            document, "everything", None)) if s is not None]
+        for shape in self.picks:
+            if self._is_endless(shape) or id(shape) in self._names:
+                continue
+            if not any(shape.IsSame(s) for body in whole
+                       for s in kernel.explore(body, shape.ShapeType())):
+                self.restart()
+                return
+
     def _is_endless(self, shape) -> bool:
         return any(shape is e for e in self._endless)
 
