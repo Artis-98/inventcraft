@@ -26,7 +26,8 @@ def facts(doc) -> Dict[str, Any]:
         "title": props.get("Title") or getattr(doc, "title", "") or
         os.path.splitext(os.path.basename(getattr(doc, "path", "") or
                                           "Untitled"))[0],
-        "part_number": props.get("Part Number", ""),
+        "part_number": props.get("Part Number", "")
+        or props.get("PartNumber", ""),
         "description": props.get("Description", ""),
         "material": getattr(doc, "material", ""),
         "vendor": props.get("Vendor", ""),

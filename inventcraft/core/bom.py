@@ -96,7 +96,7 @@ class Row:
         if column == "qty":
             return str(self.quantity)
         if column in VENDOR_PROPERTIES:
-            return str(self.extra.get(VENDOR_PROPERTIES[column], ""))
+            return _own(self.extra, VENDOR_PROPERTIES[column])
         if column in ("length", "total_length"):
             # a cut or routed part's length: a frame member's, a pipe's,
             # a cable's, from its Length property; the total for them all
@@ -311,20 +311,27 @@ def _row_for_part(document, base_dir: str) -> Row:
                key=key_for(path), path=path, extra=_properties(document))
 
 
+def _own(extra: Dict[str, str], name: str) -> str:
+    """A part's own property, spelled as agents spell it, or as the
+    Properties window does: Vendor Part Number, VendorPartNumber."""
+    return str(extra.get(name) or extra.get(name.replace(" ", "")) or "")
+
+
 def purchase_list(rows: Sequence[Row]) -> List[List[str]]:
     """What to buy, by vendor: a header and a line per bought part, those
     with a vendor or a vendor part number, grouped by vendor."""
     bought = [r for r in rows
-              if r.extra.get("Vendor") or r.extra.get("Vendor Part Number")]
+              if _own(r.extra, "Vendor")
+              or _own(r.extra, "Vendor Part Number")]
     bought.sort(key=lambda r: (r.extra.get("Vendor", "").lower(),
                                r.part_number.lower()))
     out = [["Vendor", "Vendor Part Number", "Qty", "Part Number",
             "Description", "Link"]]
     for r in bought:
         out.append([r.extra.get("Vendor", ""),
-                    r.extra.get("Vendor Part Number", ""),
+                    _own(r.extra, "Vendor Part Number"),
                     str(r.quantity), r.part_number, r.description,
-                    r.extra.get("Vendor Link", "")])
+                    _own(r.extra, "Vendor Link")])
     return out
 
 

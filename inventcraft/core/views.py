@@ -217,6 +217,9 @@ def model_properties(path: str, shape: Optional[TopoDS_Shape],
             if str(value):
                 out.setdefault("Model." + str(prop), str(value))
         for key, prop in (("Model.Name", "Title"),
+                          # as the generators and agents spell it, and then
+                          # as the window does, which wins
+                          ("Model.PartNumber", "Part Number"),
                           ("Model.PartNumber", "PartNumber"),
                           ("Model.Designer", "Designer")):
             if held.get(prop):
