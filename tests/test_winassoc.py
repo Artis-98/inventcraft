@@ -9,6 +9,7 @@ alone.
 """
 import os
 import sys
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -41,6 +42,29 @@ check("and opens in InventCraft",
       == '"C:\\Apps\\InventCraft.exe" "%1"')
 check("running from source registers nothing",
       winassoc.register_if_installed() == 0)
+
+# Exercise the startup decision without touching the registry or Explorer.
+def startup(label, location, files, installed, frozen=True):
+    root = os.path.abspath("drive")
+    directory = os.path.join(root, location)
+    exe = os.path.join(directory, "InventCraft.exe")
+    present = {os.path.normcase(os.path.join(directory, name)) for name in files}
+    with patch.object(sys, "frozen", frozen, create=True), \
+            patch.object(sys, "executable", exe), \
+            patch("tempfile.gettempdir", return_value=os.path.join(root, "Temp")), \
+            patch("os.listdir", return_value=list(files) + ["unins-dir.exe"]), \
+            patch("os.path.isfile", side_effect=lambda p: os.path.normcase(p) in present), \
+            patch.object(winassoc, "register", return_value=1) as register:
+        written = winassoc.register_if_installed()
+    check(label, written == int(installed) and register.call_count == int(installed))
+
+
+startup("standard install", "Program Files/InventCraft", ["unins000.exe"], True)
+startup("custom install", "CAD tools/InventCraft", ["UNINS001.EXE"], True)
+startup("portable copy leaves Explorer alone", "Downloads/InventCraft",
+        ["unins000.dat", "InventCraft.exe"], False)
+startup("temp copy stays isolated", "Temp/InventCraft", ["unins000.exe"], False)
+startup("source stays isolated", "Development", ["unins000.exe"], False, False)
 
 if sys.platform == "win32":
     import winreg

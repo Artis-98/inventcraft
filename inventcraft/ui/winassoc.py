@@ -279,6 +279,13 @@ def register_if_installed() -> int:
     if here.startswith(temp + os.sep):
         return 0
     try:
+        # A portable copy is frozen too. Only Inno Setup leaves an
+        # uninstaller beside the program, including in a custom folder.
+        folder = os.path.dirname(here)
+        if not any(name.lower().startswith("unins") and name.lower().endswith(".exe")
+                   and os.path.isfile(os.path.join(folder, name))
+                   for name in os.listdir(folder)):
+            return 0
         return register()
     except Exception:  # noqa: BLE001
         return 0
