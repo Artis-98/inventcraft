@@ -19,6 +19,7 @@ rebuild can say so.
 from __future__ import annotations
 
 import math
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -32,6 +33,18 @@ from . import kernel, provenance
 # building at the time to report: a reference that had roles but was found
 # by position. Drained by the rebuild after every feature.
 _NOTES: List[str] = []
+# Only during the build of a step awaiting review after a wall upgrade.
+VERIFY_PICKS = ContextVar("verify_wall_picks", default=False)
+
+
+def has_picks(data):
+    if isinstance(data, dict):
+        if data.get("kind") in ("edge", "face") and "centre" in data and "size" in data:
+            return True
+        return any(has_picks(v) for v in data.values())
+    if isinstance(data, (tuple, list)):
+        return any(has_picks(v) for v in data)
+    return False
 
 
 def drain_notes() -> List[str]:
@@ -314,6 +327,21 @@ class ShapeRef:
         """Find this reference's sub-shape in ``shape`` after a rebuild:
         by what made it where the part knows that, else by where it was."""
         self.via, self.fell_back = "", False
+        if VERIFY_PICKS.get() and self.kind in ("edge", "face"):
+            # Neither a nearby edge nor a role reused on a new wall is proof.
+            matches = []
+            for i, sub in enumerate(self._pool(shape)):
+                if math.dist(self.centre, self._centre_of(shape, i, sub)) > 2e-6:
+                    continue
+                candidate = ShapeRef.capture(sub, self.kind, i)
+                if self.same_as(candidate) and not any(sub.IsSame(m) for m in matches):
+                    matches.append(sub)
+            if len(matches) != 1:
+                self.resolved = False
+                raise kernel.KernelError("The picked %s cannot be identified after "
+                                         "the wall changed. Please pick it again." % self.kind)
+            self.resolved, self.via = True, "fingerprint"
+            return matches[0]
         try:
             hit = self._by_roles(shape)
         except Exception:

@@ -1372,6 +1372,28 @@ class Document:
         f = self.feature(feature_id)
         return f.sketch if isinstance(f, SketchFeature) else None
 
+    def wall_dependents(self, step):
+        """Later picks may belong to a changed body even without a direct link."""
+        if step.thin_version != 1 or not (step.thin or step.fit not in ("0", "")):
+            return []
+        at = next((i for i, f in enumerate(self.features) if f is step), None)
+        if at is None:
+            return []
+        return [f for f in self.features[at + 1:] if naming.has_picks(f.to_dict())]
+
+    def _wall_warnings(self, report):
+        for step in self.features:
+            if step.check_wall:
+                message = "%s: Check this step: the wall before it was rebuilt" % step.name
+                if message not in report.warnings:
+                    report.warnings.append(message)
+
+    def upgrade_wall(self, step):
+        # Called before the first preview, while the old picks are still intact.
+        for later in self.wall_dependents(step):
+            later.check_wall = True
+        step.thin_version = 2
+
     def dependents_of(self, feature_id: int) -> List[Feature]:
         """Features that would break if ``feature_id`` disappeared."""
         return [f for f in self.features if feature_id in f.depends_on()]
@@ -1384,6 +1406,7 @@ class Document:
         from . import paramlink
         paramlink.refresh(self)
         report = self._rebuild_tree()
+        self._wall_warnings(report)
         for problem in paramlink.problems(self):
             if problem not in report.warnings:
                 report.warnings.append(problem)
@@ -1763,7 +1786,14 @@ class Document:
             there = {b.name for b in ctx.bodies}
             naming.drain_notes()
             try:
-                feature.build(ctx)
+                if feature.check_wall:
+                    token = naming.VERIFY_PICKS.set(True)
+                    try:
+                        feature.build(ctx)
+                    finally:
+                        naming.VERIFY_PICKS.reset(token)
+                else:
+                    feature.build(ctx)
             except (FeatureError, kernel.KernelError) as exc:
                 feature.error = str(exc)
                 if "not done" in feature.error.lower():

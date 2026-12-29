@@ -740,6 +740,7 @@ class Feature:
     # is left out, as if suppressed (a big variant gets its ribs, a small
     # one does not)
     suppress_if: str = ""
+    check_wall: bool = False
 
     # -- interface ----------------------------------------------------------
 
@@ -786,6 +787,8 @@ class Feature:
             d["solids"] = list(self.solids)
         if self.intent:
             d["intent"] = self.intent
+        if self.check_wall:
+            d["check_wall"] = True
         if self.suppress_if:
             d["suppress_if"] = self.suppress_if
         d.update(self.field_dict())
@@ -830,6 +833,7 @@ class Feature:
         feat.solids = [str(n) for n in (data.get("solids") or []) if n]
         feat.intent = str(data.get("intent") or "")
         feat.suppress_if = str(data.get("suppress_if") or "")
+        feat.check_wall = bool(data.get("check_wall"))
         feat.load_fields(data)
         if hasattr(feat, "point_ids"):
             feat.point_ids = [int(p) for p in data.get("point_ids") or []]
