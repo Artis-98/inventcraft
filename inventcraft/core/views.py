@@ -2516,27 +2516,7 @@ class Generator:
                 except Exception:
                     pass        # drawn here instead, as it always was
 
-        if view.kind == BASE:
-            direction, up = orientation_of(view)
-        elif view.kind == PROJECTED:
-            parent = sheet.view(view.parent)
-            if parent is None:
-                raise ValueError("its parent view is gone")
-            pd, pu = self._resolved_orientation(doc, sheet, parent)
-            dx, dy = view.x - parent.x, view.y - parent.y
-            if abs(dx) > 1e-6 and abs(dy) > 1e-6:
-                direction, up = iso_orientation(pd, pu, dx, dy)
-            else:
-                direction, up = projected_orientation(pd, pu, dx, dy,
-                                                      doc.angle)
-        elif view.kind == AUXILIARY:
-            parent = sheet.view(view.parent)
-            if parent is None:
-                raise ValueError("its parent view is gone")
-            pd, pu = self._resolved_orientation(doc, sheet, parent)
-            angle = view.radius       # reused: the edge angle, in degrees
-            direction, up = auxiliary_orientation(pd, pu, angle)
-        elif view.kind == SECTION:
+        if view.kind == SECTION:
             parent = sheet.view(view.parent)
             if parent is None:
                 raise ValueError("its parent view is gone")
@@ -2547,8 +2527,9 @@ class Generator:
             if parent is None:
                 raise ValueError("its parent view is gone")
             return self._detail(doc, sheet, view, parent, scale)
-        else:
-            direction, up = orientation_of(view)
+        # the same as a worker is told, or a view turned by hand was drawn
+        # one way here and another way there
+        direction, up = self._plain_direction(doc, sheet, view)
 
         fast = (self.draft and not view.breakout and not view.flat
                 and _big(shape))
