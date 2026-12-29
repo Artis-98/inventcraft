@@ -1922,6 +1922,7 @@ def _refreshed(entry: Entry) -> Tuple[int, List[str]]:
         old = [v for s in entry.document.live_sheets() for v in s.views
                if v.stale or getattr(v, "may_be_old", False)]
         entry.document.modified = True
+        entry.document.units = dwg.SIZE_UNIT
         _rebuild(entry, force=True)
         drawn = len(old)
     d = entry.document

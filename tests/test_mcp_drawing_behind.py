@@ -47,6 +47,9 @@ SHEET = os.path.join(WORK, "Two.icdraw")
 doc = host.call("drawing_create", {"source": TWO, "path": SHEET})["doc"]
 if not host.call("model_tree", {"doc": doc})["sheets"][0]["views"]:
     host.call("drawing_base_view", {"doc": doc, "source": TWO})
+# The header saved by the old ANSI (in) template.
+legacy = host.workspace.get(doc).document
+legacy.standard, legacy.units = "ANSI", "in"
 host.call("save_document", {"doc": doc})
 
 
@@ -68,11 +71,19 @@ before = wide(host, doc)
 block("Block", 90)
 fresh = InProcessHost()
 sheet = fresh.call("open_document", {"path": SHEET})["doc"]
+opened = fresh.workspace.get(sheet).document
+check("opening alone preserves the old units", opened.units == "in")
 out = export(fresh, sheet)
+check("refreshing ANSI (in) labels the sizes in mm",
+      opened.units == "mm" and opened.standard == "ANSI", opened.units)
 check("a part changed on disk is drawn again before the export",
       out.get("refreshed_views", 0) >= 1 and "warnings" not in out
       and wide(fresh, sheet) > before, (out, wide(fresh, sheet)))
 fresh.call("save_document", {"doc": sheet})
+reader = InProcessHost()
+saved = reader.call("open_document", {"path": SHEET})["doc"]
+check("updated units survive reopening",
+      reader.workspace.get(saved).document.units == "mm")
 
 part = fresh.call("open_document", {"path": BLOCK})["doc"]
 fresh.workspace.entries[part].document.modified = True
