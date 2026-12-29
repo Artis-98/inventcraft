@@ -1726,8 +1726,9 @@ def _join_went(d: Document, job, spec: Dict[str, Any]) -> str:
     held = d._built[f.id][0][1].tool_bodies.get(f.id)
     if f.operation == "cut":
         from ..core.features import _overlaps
+        tool = parts["tool"][0]         # with it, the word for what it did
         whole = [n for n, s in before.items() if n != held
-                 and any(_overlaps(s, t) for t in parts["tool"][:20])]
+                 and _overlaps(s, tool)]
         if not whole:
             return ""
         return ("%s cut only %s and passes through %s too: a cut works on "

@@ -135,6 +135,23 @@ for name, ops, nothing in (
           bool(out.get("no_effect")) == nothing and out.get("ok"),
           out.get("summary", out))
 
+print("a cut in one body of a part with several")
+TWO = [rect(20, 20, "a"), {"op": "extrude", "sketch": "$a", "distance": 10},
+       {"op": "sketch", "id": "b", "plane": "XY", "entities": [
+           {"rect": {"center": [30, 0], "size": [20, 20]}}]},
+       {"op": "extrude", "sketch": "$b", "distance": 10, "operation": "new"}]
+THROUGH = {"op": "extrude", "id": "c", "sketch": "$t", "operation": "cut",
+           "extent": "through_all"}
+out = build(new(), *TWO, circles("t", "XY", (0, 0, 5)), THROUGH)
+check("is made, with nothing to say", out["ok"] and not out.get("warnings"),
+      out["summary"])
+out = build(new(), *TWO, {"op": "sketch", "id": "t", "plane": "XY",
+                          "entities": [{"rect": {"center": [15, 0],
+                                                 "size": [40, 5]}}]}, THROUGH)
+check("one through both says it cut the first only", out["ok"] and any(
+    "passes through Solid2 too" in w for w in out.get("warnings", [])),
+    out["summary"])
+
 print("ok" if not FAILS else "FAILED: %s" % FAILS)
 sys.stdout.flush()
 os._exit(1 if FAILS else 0)
