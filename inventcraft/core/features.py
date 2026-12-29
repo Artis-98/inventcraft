@@ -1078,6 +1078,29 @@ def _place(sketch, point_id: int, x: float, y: float) -> None:
     point.fixed = True
 
 
+def keep_free_points(sketch, was) -> None:
+    """Leave the points put on a face where they were put.
+
+    A face's own zero is one of its corners, and it goes along when the part
+    grows on that side: a hole in a side wall slid sideways with it.  Only
+    for a sketch of nothing but points, beside edges projected onto it, and
+    only the points nothing holds; ``was`` is the plane they were on."""
+    now = sketch.plane
+    if sum(a * b for a, b in zip(was.normal, now.normal)) < 1.0 - 1e-9:
+        return
+    cast = {e for r in sketch.projections for e in r.entities}
+    if set(sketch.entities) - cast:
+        return
+    held = {p for e in sketch.entities.values() for p in e.points}
+    held.update(p for c in sketch.constraints.values() for p in c.points)
+    for pid, point in sketch.points.items():
+        if pid in held or point.origin or point.fixed:
+            continue
+        x, y = now.to_2d(was.to_3d(point.x, point.y))
+        if math.dist((x, y), (point.x, point.y)) > 1e-9:
+            point.x, point.y = x, y
+
+
 @dataclass
 class SketchFeature(Feature):
     type_name: str = "sketch"
@@ -1145,8 +1168,10 @@ class SketchFeature(Feature):
                 if derived is not None:
                     if self.reverse_face:
                         derived = reversed_plane(derived)
-                    derived.name = self.sketch.plane.name
+                    was = self.sketch.plane
+                    derived.name = was.name
                     self.sketch.plane = derived
+                    keep_free_points(self.sketch, was)
         # Anything projected onto this sketch is a shadow of the body as it
         # stands at this point in the tree, so it is re-cast here.  Without
         # this, widening a block leaves every sketch below it still drawn
