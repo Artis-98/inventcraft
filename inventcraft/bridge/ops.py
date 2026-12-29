@@ -1084,6 +1084,9 @@ def inspect(ws: Workspace, doc: str = "",
         mp = entry.document.mass_properties()
         out["mass_g"] = round(mp.get("mass_g", 0.0), 3)
         out["material"] = entry.document.material
+        if out["material"] in ("", "Generic"):
+            out["mass_note"] = ("no material is set: the mass is for 1 "
+                                "g/cm3. properties(material=...) sets one")
         out["centre_of_mass"] = [round(c, 4) for c in mp.get("centre", ())]
         if "contents_g" in mp:
             out["contents"] = {"name": mp["contents"],

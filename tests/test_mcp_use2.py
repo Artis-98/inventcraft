@@ -219,6 +219,16 @@ check("a whole one in words is not spoken of", out.get("ok")
 out = build(DOC, {"op": "hole", "sketch": "$Sketch1", "bearing_count": 1.5})
 check("half a bearing is refused", "an integer" in said(out), out)
 
+print("a mass without a material")
+DOC, _out = plate()
+out = call("inspect", doc=DOC)
+check("it says that none is set", "no material" in out.get("mass_note", ""),
+      out)
+call("properties", doc=DOC, material="Steel, Mild")
+out = call("inspect", doc=DOC)
+check("and nothing once one is", out["material"] == "Steel, Mild"
+      and "mass_note" not in out, out)
+
 print("ok" if not FAILS else "FAILED: %s" % FAILS)
 sys.stdout.flush()
 os._exit(1 if FAILS else 0)
