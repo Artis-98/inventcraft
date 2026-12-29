@@ -624,11 +624,17 @@ class Build:
                     and value.startswith("$"):
                 return self.datum(value, what)
             if type_name == "workplane" and key == "base" \
+                    and str(value).upper() not in STANDARD_PLANES \
                     and str(value) not in self.doc.planes:
                 # the core falls back to XY, and the sketch on it with it
                 raise BridgeError("BAD_REF", "%s: there is no plane %r"
                                   % (what, value), ["Planes: %s" % ", ".join(
                                       list(self.doc.planes)[:20])])
+            if key in ("plane", "plane_a", "plane_b", "base", "dir1", "dir2",
+                       "axis", "origin_axis") and str(value).upper() in (
+                           "X", "Y", "Z", "XY", "XZ", "YZ") and not any(
+                               f.name == value for f in self.doc.features):
+                value = str(value).upper()
             words = ir.CHOICES.get(type_name, {}).get(key)
             if words and str(value) not in words:
                 raise BridgeError("BAD_VALUE", "%s: there is no %r"

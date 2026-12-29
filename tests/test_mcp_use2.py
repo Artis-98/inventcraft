@@ -184,6 +184,26 @@ out = call("open_document", path=broken)
 check("a broken one is refused by name", "broken.3mf could not be opened"
       in said(out), out)
 
+print("axes and planes by their names")
+ROW = {"op": "pattern", "name": "Row", "parents": ["K"], "count1": 3,
+       "spacing1": 10, "dir1": "x"}
+DOC, _out = plate(POINT, HOLE)
+out = build(DOC, ROW)
+check("a small x is X", out.get("ok"), out)
+DOC, _out = plate(POINT, HOLE)
+out = build(DOC, dict(MIRROR, plane="xz"))
+check("a small xz is XZ", out.get("ok"), out)
+out = build(DOC, {"op": "workplane", "name": "Up", "base": "xy",
+                  "offset": 5})
+check("for a work plane too", out.get("ok"), out)
+out = build(DOC, dict(ROW, dir1="-X"))
+check("-X: refused, with how to turn it round", "flip1" in said(out), out)
+out = build(DOC, dict(ROW, dir1="X", spacing1=-5))
+check("a negative spacing goes the other way", out.get("ok"), out)
+out = build(DOC, dict(MIRROR, plane="Side"))
+check("a plane that is not there names the real ones",
+      "XY, XZ or YZ" in said(out), out)
+
 print("ok" if not FAILS else "FAILED: %s" % FAILS)
 sys.stdout.flush()
 os._exit(1 if FAILS else 0)

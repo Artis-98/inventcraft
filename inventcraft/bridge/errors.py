@@ -33,6 +33,16 @@ class BridgeError(Exception):
 
 # (pattern applied to the message, kind, hints); the first match wins
 _RULES: List[Tuple[str, str, List[str]]] = [
+    (r": axis .* no longer exists",
+     "BAD_REF",
+     ["There is no axis of that name: use X, Y or Z, a work axis's name or "
+      "\"$id\".",
+      "The other way along it: a pattern takes flip1 (flip2 for the second "
+      "direction), true, or a negative spacing; there is no \"-X\"."]),
+    (r": plane .* no longer exists",
+     "BAD_REF",
+     ["There is no plane of that name: use XY, XZ or YZ, a work plane's "
+      "name or \"$id\"."]),
     (r"no (closed )?(region|profile)|not closed|open profile",
      "PROFILE_NOT_CLOSED",
      ["The sketch has no closed region to use. Lines must meet end to end.",
