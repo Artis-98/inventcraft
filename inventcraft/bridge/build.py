@@ -1521,9 +1521,9 @@ class Build:
         feature.reverse_face = reverse
         feature.sketch.plane = derived
         self.notes.append(
-            "%s on a face: origin %s, normal %s, x along %s" % (
+            "%s on a face: origin %s, normal %s, x along %s, y along %s" % (
                 feature.name, _vec(derived.origin), _vec(derived.normal),
-                _vec(derived.xdir)))
+                _vec(derived.xdir), _vec(derived.ydir)))
 
     # tree ops ----------------------------------------------------------
 

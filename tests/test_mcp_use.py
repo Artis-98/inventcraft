@@ -209,6 +209,12 @@ for _cut in ({"direction": "vertical", "at": 39}, {"from": [-50, -30],
                dry_run=True)
     check("taken: %s" % _cut, not out.get("refused"), out)
 
+print("a sketch on a face")
+_doc, out = plate({"op": "sketch", "id": "u", "plane": "$Plate.start",
+                   "entities": [circle(5, 5, 4)]})
+_note = " ".join(out.get("notes") or [])
+check("the note says which way y runs", "y along [" in _note, out)
+
 print("ok" if not FAILS else "FAILED: %s" % FAILS)
 sys.stdout.flush()
 os._exit(1 if FAILS else 0)
