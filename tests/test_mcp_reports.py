@@ -279,6 +279,22 @@ sheet = drawn(tool=False)
 out = call("drawing_note", doc=sheet, view="View1", kind="hole_notes")
 check("an empty view gets them all", out.get("count") == 2, out)
 
+print("a side asked for that the drawing's angle does not allow")
+sheet = drawn(tool=False)
+out = call("drawing_projected_view", doc=sheet, parent="View1",
+           shows="front", place="below", scale=0.5)
+said = " ".join(out.get("warnings", []))
+check("first angle puts the front above, and that is said",
+      "first angle" in said and "above View1, not below" in said, out)
+out = call("drawing_projected_view", doc=sheet, parent="View1",
+           shows="front", place="above", scale=0.5)
+check("nothing is said where they agree", "angle" not in " ".join(
+    out.get("warnings", [])) and "refused" not in out, out)
+out = call("drawing_projected_view", doc=sheet, parent="View1",
+           place="below", scale=0.5)
+check("a place alone is where it goes", out["view"]["at"][1] < call(
+    "model_tree", doc=sheet)["sheets"][0]["views"][0]["at"][1], out)
+
 print("ok" if not FAILS else "FAILED: %s" % FAILS)
 sys.stdout.flush()
 os._exit(1 if FAILS else 0)

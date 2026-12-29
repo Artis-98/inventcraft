@@ -990,12 +990,25 @@ def drawing_projected_view(ws: Workspace, doc: str = "", parent: Any = "",
         _rebuild(entry)
     if not place and not shows and at is None:
         place = "below"
+    elsewhere = ""
     if shows:
         shows = shows.lower()
+        asked_place = place
         if shows == "iso":
             place = "iso"
         else:
             place = _place_for(d, sh, par, shows)
+        if asked_place and asked_place != place:
+            words = {"right": "to the right of %s", "left": "to the left of "
+                     "%s", "above": "above %s", "below": "below %s",
+                     "iso": "in a corner of %s"}
+            elsewhere = (
+                "%s angle projection puts what shows %r %s, not %s: move %s "
+                "with edit_feature (x, y in sheet mm) if it needs room there"
+                % (d.angle, shows, words[place] % par.name, asked_place,
+                   par.name) if place != "iso" else
+                "an isometric stands %s, not %s: corner says which"
+                % (words[place] % par.name, asked_place))
     if place and place not in PLACES:
         raise BridgeError("BAD_VALUE", "place is one of %s"
                           % ", ".join(PLACES))
@@ -1054,7 +1067,7 @@ def drawing_projected_view(ws: Workspace, doc: str = "", parent: Any = "",
                " at %s | rev @REV@" % (
                    view.name, par.name, info.get("looks", "?"),
                    info["scale"], info["at"])}
-        warn = _overflow(d, sh)
+        warn = ([elsewhere] if elsewhere else []) + _overflow(d, sh)
         if warn:
             out["warnings"] = warn
         return out

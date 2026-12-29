@@ -3210,7 +3210,8 @@ def drawing_projected_view(parent: str, doc: str = "", place: str = "",
     from underneath in a lower one; `seen_from` answers which. Which view results follows the drawing's
     standard (first angle puts the right-hand view on the left), so ask for
     what you want with shows="top" | "bottom" | "left" | "right" | "front"
-    | "back" | "iso" instead, and the answer's `looks` says what you got.
+    | "back" | "iso" instead, and the answer's `looks` says what you got;
+    shows decides over a place given with it, and a warning says so.
     It is laid out clear of the other views; scale defaults to the
     parent's (an iso takes the largest standard scale that fits); at
     overrides the position."""
