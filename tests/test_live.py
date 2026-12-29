@@ -59,6 +59,10 @@ def chain(n):
                 floor=dict(at=[0, 0, -900], way=[0, 0, 1])), skins
 
 
+# The solver imports scipy.linalg lazily on its first step. Measure all
+# 1.5 seconds of each fresh world, without charging DLL loading to part 1.
+import scipy.linalg  # noqa: E402,F401
+
 print("in step with the clock")
 for n, touching in ((1, False), (6, False), (12, False), (4, True)):
     data, skins = chain(n)

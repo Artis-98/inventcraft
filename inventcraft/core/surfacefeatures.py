@@ -134,6 +134,8 @@ class SurfaceStep(Feature):
             out[key] = getattr(self, key).to_list()
         for key in self.NAMES:
             out[key] = list(getattr(self, key))
+        if getattr(self, "whole", False):
+            out["whole"] = True
         return out
 
     def load_fields(self, data: Dict[str, Any]) -> None:
@@ -151,6 +153,9 @@ class SurfaceStep(Feature):
             setattr(self, key, RefSet.from_list(data.get(key) or []))
         for key in self.NAMES:
             setattr(self, key, [str(n) for n in data.get(key) or [] if n])
+        if hasattr(self, "whole"):
+            # one from 0.6.8 or before builds as it did then, to the hair
+            self.whole = data.get("whole") is True
 
 
 def _refs():
@@ -257,6 +262,7 @@ class RuledFeature(SurfaceStep):
     axis: str = "Z"
     flip: bool = False
     body_name: str = ""
+    whole: bool = True
 
     TEXTS = (("distance", "10"), ("angle", "0"))
     CHOICES = (("kind", RULED_KINDS),)
@@ -275,7 +281,7 @@ class RuledFeature(SurfaceStep):
         size = self.size(ctx, "distance", "distance")
         lean = self.size(ctx, "angle", "angle", above=False)
         made = [surfaces.ruled(held.shape, mine, size, self.kind, lean, way,
-                               self.flip)
+                               self.flip, whole=self.whole)
                 for held, mine in self.owners(ctx, picked)]
         ctx.add_quilt(surfaces.quilt(made), self.body_name)
 
@@ -323,6 +329,7 @@ class ExtendFeature(SurfaceStep):
     extent: str = "distance"
     distance: str = "10"
     tool_name: str = ""
+    whole: bool = True
 
     TEXTS = (("distance", "10"),)
     CHOICES = (("extent", (("distance", "Distance"), ("to", "To"))),)
@@ -336,10 +343,19 @@ class ExtendFeature(SurfaceStep):
                 raise self.fail("only a surface's open edges are extended")
             if self.extent == "to":
                 held.shape = surfaces.extend_to(
-                    held.shape, mine, self.tool(ctx, held.shape))
+                    held.shape, mine, self.tool(ctx, held.shape),
+                    self.whole)
             else:
                 held.shape = surfaces.extend(
-                    held.shape, mine, self.size(ctx, "distance", "distance"))
+                    held.shape, mine, self.size(ctx, "distance", "distance"),
+                    self.whole)
+                left = 0 if self.whole else surfaces.still_open(held.shape,
+                                                                mine)
+                if left:
+                    ctx.log.append(
+                        "%s: %d edge(s) did not grow, as when it was saved. "
+                        "Make the step again to extend them"
+                        % (self.name, left))
 
     def summary(self) -> str:
         return "%s: %d edge(s) %s" % (
