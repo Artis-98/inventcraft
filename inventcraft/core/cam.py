@@ -40,6 +40,8 @@ from .toolpath import INSIDE, OUTSIDE, Job, Sheet, Tool, ToolpathReport
 # a gap of this many tool diameters between parts, so the cutter never runs
 # through one part on its way round another
 GAP_DIAMETERS = 1.5
+# and this many millimetres where the tool has no width, a drag knife's
+KNIFE_GAP = 2.0
 
 
 def _number(expression: str, scope: Dict[str, float], default: float) -> float:
@@ -278,15 +280,15 @@ class CamDocument:
         return replace(found, kerf=self.tool().diameter)
 
     def apply_process(self, name: str) -> bool:
-        """Cut with a process: its kerf becomes the tool diameter."""
+        """Cut with a process: its kerf becomes the tool diameter, none
+        for a knife, which takes nothing out."""
         from . import gcode
         found = gcode.find(name)
         if found is None:
             self.process = ""
             return False
         self.process = found.name
-        if found.kerf > 0:
-            self.tool_diameter = "%g" % found.kerf
+        self.tool_diameter = "%g" % max(found.kerf, 0.0)
         self.modified = True
         return True
 
@@ -524,7 +526,8 @@ class CamDocument:
     # ---------------------------------------------------------------- layout
 
     def gap(self) -> float:
-        return GAP_DIAMETERS * self.tool().diameter
+        # a knife is no width at all, and parts edge to edge are one part
+        return GAP_DIAMETERS * self.tool().diameter or KNIFE_GAP
 
     def auto_arrange(self, only_new: bool = False) -> int:
         """Lay parts out on a grid by bounding box.
