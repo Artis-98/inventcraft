@@ -1158,6 +1158,7 @@ def drawing_section_view(ws: Workspace, doc: str = "", parent: Any = "",
     box = par.projection.box
     bm = [c / pscale for c in box]
     line = _cut_line(cut, bm)
+    _must_meet(line, bm, par.name)
     asked = _scale_value(scale)
     deep = _mm(depth, "depth")
     position = _at(at)
@@ -1228,6 +1229,13 @@ def _cut_line(cut: Any, bm) -> List[float]:
             "[x, y]}",
             ["at is measured on the parent from the middle of its box; a "
              "vertical line at 0 cuts the part in half left from right."])
+    unknown = set(cut) - {"direction", "at", "from", "to"}
+    if unknown:
+        raise BridgeError(
+            "BAD_VALUE", "cut: unknown field(s) %s" % ", ".join(
+                sorted(map(str, unknown))),
+            ["cut is {\"direction\": \"vertical\"|\"horizontal\", "
+             "\"at\": mm} or {\"from\": [x, y], \"to\": [x, y]}."])
     if "from" in cut or "to" in cut:
         a, b = _at(cut.get("from"), "cut.from"), _at(cut.get("to"),
                                                       "cut.to")
@@ -1238,12 +1246,37 @@ def _cut_line(cut: Any, bm) -> List[float]:
                               "same point")
         return [a[0], a[1], b[0], b[1]]
     direction = str(cut.get("direction", "vertical")).lower()
-    where = float(cut.get("at", 0.0))
+    try:
+        where = float(cut.get("at", 0.0))
+    except (TypeError, ValueError):
+        raise BridgeError("BAD_VALUE", "cut.at is a number of mm, not %r"
+                          % (cut.get("at"),))
     if direction == "vertical":
         return [where, bm[1] - 8.0, where, bm[3] + 8.0]
     if direction == "horizontal":
         return [bm[0] - 8.0, where, bm[2] + 8.0, where]
     raise BridgeError("BAD_VALUE", "direction is vertical or horizontal")
+
+
+def _must_meet(line: List[float], bm, name: str) -> None:
+    """Refuse a cut that passes beside the view: it drew an empty section
+    or the whole part uncut, and answered as if it had cut."""
+    low, high = 0.0, 1.0
+    for i in (0, 1):
+        start, run = line[i], line[i + 2] - line[i]
+        a, b = bm[i] - start, bm[i + 2] - start
+        if abs(run) < 1e-9:
+            if a > 0 or b < 0:
+                low, high = 1.0, 0.0
+            continue
+        a, b = sorted((a / run, b / run))
+        low, high = max(low, a), min(high, b)
+    if low > high:
+        raise BridgeError(
+            "VIEW_FAILED", "the cut passes beside %s" % name,
+            ["%s reaches from [%g, %g] to [%g, %g] mm, measured from the "
+             "middle of the view." % ((name,) + tuple(
+                 round(c, 2) + 0.0 for c in bm))])
 
 
 @op
@@ -2133,6 +2166,9 @@ def edit_item(ws: Workspace, entry: Entry, feature: Any,
                                          or par.projection is None else
                                          [c / ps for c in
                                           par.projection.box])
+                        if par and par.projection is not None:
+                            _must_meet(line, [c / ps for c in
+                                              par.projection.box], par.name)
                         item.cut = [c * ps for c in line]
                     else:
                         par = sh.view(item.parent)

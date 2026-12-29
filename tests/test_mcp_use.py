@@ -187,6 +187,28 @@ out = call("properties", doc=_doc, parameters={"Distence": 6})
 check("in an assembly too", "did you mean Distance" in str(
     out.get("warnings")), out)
 
+print("a section that does not cut")
+_doc, _out = plate()
+_file = os.path.join(WORK, "plate.icpart")
+call("save_document", doc=_doc, path=_file)
+_draw = call("drawing_create", source=_file)["doc"]
+out = call("drawing_base_view", doc=_draw, source=_file, at=[100, 150],
+           orientation="top")
+_view = (out.get("view") or {}).get("name")
+check("a view to cut", _view, out)
+for _cut, _word in (({"direction": "vertical", "at": -200}, "beside"),
+                    ({"direction": "horizontal", "at": 200}, "beside"),
+                    ({"from": [60, 40], "to": [60, -40]}, "beside"),
+                    ({"axis": "x", "offset": 5}, "axis, offset"),
+                    ({"at": "middle"}, "middle")):
+    out = call("drawing_section_view", doc=_draw, parent=_view, cut=_cut)
+    check("refused: %s" % _cut, refused(out, _word), out)
+for _cut in ({"direction": "vertical", "at": 39}, {"from": [-50, -30],
+                                                   "to": [50, 30]}):
+    out = call("drawing_section_view", doc=_draw, parent=_view, cut=_cut,
+               dry_run=True)
+    check("taken: %s" % _cut, not out.get("refused"), out)
+
 print("ok" if not FAILS else "FAILED: %s" % FAILS)
 sys.stdout.flush()
 os._exit(1 if FAILS else 0)
