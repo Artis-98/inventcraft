@@ -229,6 +229,19 @@ out = call("inspect", doc=DOC)
 check("and nothing once one is", out["material"] == "Steel, Mild"
       and "mass_note" not in out, out)
 
+print("the texts name them")
+import asyncio                                                  # noqa: E402
+from inventcraft.mcp import server                              # noqa: E402
+text = next(t.description for t in asyncio.run(server.server.list_tools())
+            if t.name == "open_document")
+check("open_document names the meshes it opens",
+      all(w in text for w in ("STL", "OBJ", "3MF", "convert_mesh")), text)
+with open(os.path.join(os.path.dirname(server.__file__), "skills",
+                       "inventcraft", "guides", "import.md"),
+          encoding="utf-8") as f:
+    guide = f.read()
+check("the import guide names Convert Mesh", "convert_mesh" in guide)
+
 print("ok" if not FAILS else "FAILED: %s" % FAILS)
 sys.stdout.flush()
 os._exit(1 if FAILS else 0)
