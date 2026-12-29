@@ -89,6 +89,35 @@ check("and as a 3MF in centimetres, read in millimetres",
       got.triangles == 12 and np.allclose(sorted(got.size()), [10, 30, 40]),
       got.size())
 
+# an object made of others, as an assembly or a part of several bodies is
+# written: the box twice in a pair, one turned, and the pair moved
+pair = model.replace('</resources>', (
+    '<object id="2" type="model"><components><component objectid="1"/>'
+    '<component objectid="1" transform="0 1 0 -1 0 0 0 0 1 20 0 0"/>'
+    '</components></object><object id="3" type="model"><components>'
+    '<component objectid="2" transform="1 0 0 0 1 0 0 0 1 0 5 0"/>'
+    '</components></object></resources>')).replace(
+        '<item objectid="1"/>',
+        '<item objectid="3" transform="1 0 0 0 1 0 0 0 1 0 0 7"/>')
+many = os.path.join(WORK, "pair.3mf")
+with zipfile.ZipFile(many, "w") as z:
+    z.writestr("3D/3dmodel.model", pair)
+try:
+    two = mi.read(many)
+except mi.MeshError as exc:
+    two = None
+    check("a 3MF of components is read", False, exc)
+if two is not None:
+    one, turned = m.vertices, m.vertices @ np.array(
+        [[0, 1, 0], [-1, 0, 0], [0, 0, 1]]) + (200, 0, 0)
+    there = np.vstack([one, turned]) + (0, 50, 70)
+    check("a 3MF of components is read, each where it is put",
+          two.triangles == 24
+          and np.allclose(two.vertices.min(axis=0), there.min(axis=0))
+          and np.allclose(two.vertices.max(axis=0), there.max(axis=0)),
+          (two.triangles, two.vertices.min(axis=0),
+           two.vertices.max(axis=0)))
+
 print("simplifying")
 n = 120
 u = np.linspace(0, math.pi, n)

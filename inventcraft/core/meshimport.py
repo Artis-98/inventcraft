@@ -138,7 +138,9 @@ _UNITS_3MF = {"micron": 0.001, "millimeter": 1.0, "centimeter": 10.0,
 
 def _read_3mf(path: str) -> Mesh:
     """Every object's mesh in a 3MF, each placed by the build's transform,
-    in millimetres (3MF says its own unit)."""
+    in millimetres (3MF says its own unit).  An object made of others, an
+    assembly or a part of several bodies, is all of them where it has
+    them."""
     try:
         with zipfile.ZipFile(path) as archive:
             name = next((n for n in archive.namelist()
@@ -152,10 +154,13 @@ def _read_3mf(path: str) -> Mesh:
         raise MeshError("%s is not a 3MF file" % os.path.basename(path))
     ns = root.tag.split("}")[0] + "}" if root.tag.startswith("{") else ""
     scale = _UNITS_3MF.get(root.get("unit", "millimeter"), 1.0)
-    meshes = {}
+    meshes, made_of = {}, {}
     for obj in root.iter(ns + "object"):
         mesh = obj.find(ns + "mesh")
         if mesh is None:
+            made_of[obj.get("id")] = [
+                (c.get("objectid"), c.get("transform"))
+                for c in obj.iter(ns + "component")]
             continue
         vs = [(float(v.get("x")), float(v.get("y")), float(v.get("z")))
               for v in mesh.iter(ns + "vertex")]
@@ -164,18 +169,28 @@ def _read_3mf(path: str) -> Mesh:
         meshes[obj.get("id")] = (np.array(vs), np.array(ts, dtype=np.int64))
     items = [(i.get("objectid"), i.get("transform"))
              for i in root.iter(ns + "item")] or [(k, None) for k in meshes]
+
+    def pieces(oid, transform, inside=()):
+        """(points, triangles) of an object's meshes, where it is put."""
+        if oid in meshes:
+            found = [meshes[oid]]
+        elif oid in inside:
+            return              # made of itself: not a file to follow
+        else:
+            found = (piece for part, at in made_of.get(oid, ())
+                     for piece in pieces(part, at, inside + (oid,)))
+        for v, f in found:
+            if transform:
+                m = [float(x) for x in transform.split()]
+                rot = np.array([m[0:3], m[3:6], m[6:9]])
+                v = v @ rot + np.array(m[9:12])
+            yield v, f
     all_v, all_f, base = [], [], 0
     for oid, transform in items:
-        if oid not in meshes:
-            continue
-        v, f = meshes[oid]
-        if transform:
-            m = [float(x) for x in transform.split()]
-            rot = np.array([m[0:3], m[3:6], m[6:9]])
-            v = v @ rot + np.array(m[9:12])
-        all_v.append(v)
-        all_f.append(f + base)
-        base += len(v)
+        for v, f in pieces(oid, transform):
+            all_v.append(v)
+            all_f.append(f + base)
+            base += len(v)
     if not all_v:
         raise MeshError("%s has no triangles in it" % os.path.basename(path))
     return _clean(Mesh(np.vstack(all_v) * scale, np.vstack(all_f)))
