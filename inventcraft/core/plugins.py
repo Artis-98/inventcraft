@@ -670,7 +670,7 @@ def export_document(document, path: str, up: str = "",
     ext = os.path.splitext(path)[1].lower()
     occurrences = getattr(document, "occurrences", None)
     if occurrences is not None:
-        # an assembly: each component an object of its own
+        # an assembly: what is shown of it
         parts = threemf.pieces_of(document)
         shape = kernel.compound([p[1] for p in parts]) if parts else None
     else:
@@ -685,6 +685,10 @@ def export_document(document, path: str, up: str = "",
     if up and up not in printing.UPS:
         raise ValueError("up is one of %s, or best" % ", ".join(
             printing.UPS))
+    if ext == ".3mf" and occurrences is not None:
+        # each by its name and in its colour, as Export writes them
+        return threemf.write_assembly(path, document, keep=keep,
+                                      up="" if keep else up)
     if ext == ".3mf":
         if up and not keep:
             from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform

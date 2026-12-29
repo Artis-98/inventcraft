@@ -167,8 +167,41 @@ for n in range(2):
                                "transform": {"position": [0, 0, 40 * n]}})
 got = run("send_to_slicer.send", asm)
 text = model(STARTED[-1][1])[0]
-check("each component an object of its own", text.count("<object ") == 2,
-      (got, text.count("<object ")))
+check("each component an object of its own", text.count("<item ") == 2,
+      (got, text.count("<item ")))
+check("by its name", 'name="Side plate:1"' in text
+      and 'name="Side plate:2"' in text,
+      re.findall(r'<object [^>]*>', text))
+check("and the part they share is there once", text.count("<mesh>") == 1,
+      text.count("<mesh>"))
+
+from inventcraft.core import meshimport                            # noqa: E402
+from inventcraft.core.assembly import AssemblyDocument             # noqa: E402
+from inventcraft.core.document import Document                     # noqa: E402
+red = Document.load(saved)
+red.appearance = "Rubber, Black"
+red.save(os.path.join(WORK, "Black plate.icpart"))
+two = AssemblyDocument()
+for n, name in enumerate(("Side plate", "Black plate")):
+    o = two.place(os.path.join(WORK, name + ".icpart"))
+    o.grounded = True
+    o.placement.position = [60.0 * n, 7.0 * n, 3.0]
+two.rebuild()
+for up, high in (("", 30), ("+Y", 12), ("best", 30), ("-X", 100)):
+    out = plugins.export_document(two, os.path.join(WORK, "two.3mf"), up)
+    mesh = meshimport.read(out)
+    check("up %r: turned together, on the bed's corner" % up,
+          abs(mesh.size()[2] - high) < 1e-3
+          and abs(mesh.vertices[mesh.faces].min(axis=(0, 1))).max() < 1e-3,
+          (mesh.size(), mesh.vertices.min(axis=0)))
+    text = zipfile.ZipFile(out).read("3D/3dmodel.model").decode()
+    check("up %r: each in its colour" % up, len(set(re.findall(
+        r'displaycolor="([^"]+)"', text))) == 2)
+kept = meshimport.read(plugins.export_document(
+    two, os.path.join(WORK, "kept.3mf"), "", True))
+check("kept where it is modelled", abs(
+    kept.vertices.min(axis=0) - (0, 0, 3)).max() < 1e-3,
+    str(kept.vertices.min(axis=0)))
 
 print("OPF")
 got = run("send_to_slicer.queue", doc, copies=3, material="PETG")

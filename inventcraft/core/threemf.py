@@ -216,14 +216,16 @@ def _transform(turn, move) -> str:
 
 
 def write_assembly(path: str, document, deflection: float = 0.05,
-                   keep: bool = False, angle: float = 0.3) -> str:
+                   keep: bool = False, angle: float = 0.3,
+                   up: str = "") -> str:
     """An assembly's 3MF: what its STEP has in it, by the same names and in
     the same colours, hidden and suppressed components left out of both.
 
     Every component is an object by its name, a sub-assembly one made of
     its own; a part placed many times is one mesh, once for each colour it
     has.  All moved together so the lowest corner is at zero, as a part's,
-    or with ``keep`` where the assembly has them."""
+    or with ``keep`` where the assembly has them.  ``up``: the side of it
+    that is up on the bed, all of it turned so."""
     from itertools import groupby
 
     from OCP.TopLoc import TopLoc_Location
@@ -234,6 +236,7 @@ def write_assembly(path: str, document, deflection: float = 0.05,
     # (its names from the assembly down, its mesh, turn, move)
     placed: List[Tuple] = []
     low = []
+    laid = glb._matrix(TopLoc_Location(printing.turn_to(up)))[:3, :3]
     for item in glb.drawn_items(document):
         shape, colour = item["shape"], _colour(item["look"].colour)
         names = [item["name"]]
@@ -247,6 +250,7 @@ def write_assembly(path: str, document, deflection: float = 0.05,
             # mirrored or scaled by its place: as it is there, since not
             # every program turns the triangles of a mirrored one round
             own, turn, move = shape, np.eye(3), np.zeros(3)
+        turn, move = laid @ turn, laid @ move
         bucket = held.setdefault((hash(own), colour, called), [])
         number = next((n for s, n in bucket if s.IsEqual(own)), None)
         if number is None:
