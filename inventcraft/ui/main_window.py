@@ -4949,7 +4949,8 @@ class MainWindow(QtWidgets.QMainWindow):
             while "Bend Perforation%d" % number in taken:
                 number += 1
             feature.name = "Bend Perforation%d" % number
-        dialog = BendPerforationDialog(self.document, feature, self)
+        dialog = BendPerforationDialog(self.document, feature, self,
+                                       index if existing else -1)
         self.perforation_dialog = dialog
         if dialog.exec() != QtWidgets.QDialog.Accepted:
             return False

@@ -301,6 +301,12 @@ class SheetMetalConvertDialog(QtWidgets.QDialog):
                 self.k.text().strip() or sheetmetal.DEFAULT_K)
 
 
+def _openings(flat: sheetmetal.FlatPattern) -> int:
+    """The holes and slots there are in the sheet."""
+    return sum(len(kernel.explore(f, sheetmetal.TopAbs_WIRE)) - 1
+               for f in flat.faces)
+
+
 class BendPerforationDialog(QtWidgets.QDialog):
     """A Bend Perforation of the flat pattern: slots down the bend lines
     with bridges of sheet between them, so a plate cut flat on the plasma
@@ -315,11 +321,17 @@ class BendPerforationDialog(QtWidgets.QDialog):
               ("custom", "sketch", "Your own: one repeat drawn in a sketch, "
                "its X axis the bend line")]
 
-    def __init__(self, doc, feature, parent=None) -> None:
+    def __init__(self, doc, feature, parent=None, index: int = -1) -> None:
+        """``index``: which of the flat's features is edited, ``feature``
+        being its copy; -1 for a new one, after them all."""
         super().__init__(parent)
         from .widgets import SegmentedControl
         self.doc = doc
         self.feature = feature
+        saved = list(doc.sheet_metal.flat_features)
+        edited = 0 <= index < len(saved)
+        self._before = saved[:index] if edited else saved
+        self._after = saved[index + 1:] if edited else []
         self.host = parent
         self.setWindowTitle(feature.name)
         form = QtWidgets.QFormLayout(self)
@@ -405,14 +417,15 @@ class BendPerforationDialog(QtWidgets.QDialog):
         from ..core.kernel import KernelError
         self._store()
         try:
-            base = sheetmetal.flat_pattern(self.doc)
-            flat = self.feature.apply(base, self.doc.parameter_scope())
+            scope = self.doc.parameter_scope()
+            base = sheetmetal.flat_pattern(self.doc, self._before)
+            flat = self.feature.apply(base, scope)
         except (KernelError, ValueError, Exception) as exc:
             self.message.setStyleSheet("color: %s;" % C.error)
             self.message.setText(str(exc))
             return False
-        slots = sum(len(kernel.explore(f, sheetmetal.TopAbs_WIRE)) - 1
-                    for f in flat.faces)
+        slots = _openings(flat) - _openings(base)
+        flat = sheetmetal.with_features(flat, self._after, scope)
         self.message.setStyleSheet("")
         self.message.setText("%d slot(s) down %d bend(s)."
                              % (slots, len(self.feature.chosen(

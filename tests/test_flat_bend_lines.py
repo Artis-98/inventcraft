@@ -222,6 +222,57 @@ win.set_separate_colours("")
 app.processEvents()
 check("and Display Separate Colors", lies_flat())
 
+print("a Bend Perforation edited")
+from inventcraft.ui.sheetmetal_ui import BendPerforationDialog  # noqa: E402
+saved = win.document.sheet_metal.flat_features
+
+
+def slots(solid):
+    """The openings cut through the sheet."""
+    top = max((f for f in kernel.faces(solid)
+               if sm._kind(f) == sm.GeomAbs_Plane), key=kernel.face_area)
+    return len(kernel.explore(top, sm.TopAbs_WIRE)) - 1
+
+
+one = sm.FlatFeature(name="One", bends="1", style="straight")
+two = sm.FlatFeature(name="Two", bends="2", style="straight")
+saved.extend([one, two])
+win.rebuild()
+app.processEvents()
+whole = slots(win.viewport._model_shape)
+seen = []
+
+
+def edited(dialog):
+    dialog.fields["slot"].setText("40")
+    dialog.fields["width"].setText("0.5")
+    app.processEvents()
+    seen.append((slots(win.viewport._model_shape), dialog.message.text(),
+                 kernel.volume(win.viewport._model_shape)))
+    return QtWidgets.QDialog.Accepted
+
+
+exec_before = BendPerforationDialog.exec
+BendPerforationDialog.exec = edited
+win.edit_flat_feature(0)
+app.processEvents()
+after = slots(win.viewport._model_shape)
+left = kernel.volume(win.viewport._model_shape)
+check("longer slots are fewer", 0 < after < whole, (whole, after))
+check("the preview is what comes of it, not the old slots besides",
+      seen[0][0] == after and abs(seen[0][2] - left) < 1e-3,
+      (seen, after, left))
+alone = [f for f in saved if f.name == "Two"]
+saved.remove(alone[0])
+only = slots(sm.flat_pattern(win.document).solid)
+saved.append(alone[0])
+check("and it counts its own slots",
+      seen[0][1].startswith("%d slot(s) down 1 bend" % only), (seen, only))
+BendPerforationDialog.exec = exec_before
+del saved[:]
+win.rebuild()
+app.processEvents()
+
 print("away with the flat")
 win.exit_flat()
 app.processEvents()

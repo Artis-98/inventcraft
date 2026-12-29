@@ -3112,8 +3112,9 @@ def convert_to_standard(doc) -> None:
     doc.modified = True
 
 
-def flat_pattern(doc) -> FlatPattern:
-    """The part's body laid flat with its K-factor."""
+def flat_pattern(doc, features=None) -> FlatPattern:
+    """The part's body laid flat with its K-factor, and the flat's own
+    features on it: those of the part, or the ``features`` given."""
     if doc.sheet_metal is None:
         raise KernelError("the part is not sheet metal")
     shape = getattr(doc, "shape", None)
@@ -3134,7 +3135,15 @@ def flat_pattern(doc) -> FlatPattern:
                               "convert it again")
         base = found[0]
     flat = unfold(shape, k, base=base, thickness=t)
-    for feature in doc.sheet_metal.flat_features:
+    if features is None:
+        features = doc.sheet_metal.flat_features
+    return with_features(flat, features, scope)
+
+
+def with_features(flat: FlatPattern, features, scope) -> FlatPattern:
+    """``flat`` with these features on it, one after the other; one that
+    fails says so in its ``error`` and is left out."""
+    for feature in features:
         if feature.suppressed:
             continue
         feature.error = ""
