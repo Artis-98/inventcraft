@@ -1580,6 +1580,10 @@ class MainWindow(QtWidgets.QMainWindow):
             self.delete_selected_cam_part)
 
         panel = cam.add_panel("Layout")
+        panel.add_big("nest", "Nest\nParts",
+                      "Lay the parts out close together, by their outline or "
+                      "for straight cuts, on as few sheets as will do"
+                      ).clicked.connect(self.cam_ui.nest_dialog)
         panel.add_big("auto_arrange", "Auto\nArrange",
                       "Lay every part out on a grid with a tool-sized gap"
                       ).clicked.connect(self.cam_ui.auto_arrange)
@@ -1594,6 +1598,13 @@ class MainWindow(QtWidgets.QMainWindow):
             self.mirror_selected_cam_part)
         panel.add_small("cam_move_to", "Move To...").clicked.connect(
             self.move_selected_cam_part)
+
+        panel.add_small("sheet_prev", "Previous Sheet",
+                        "Look at the sheet before this one"
+                        ).clicked.connect(lambda: self.cam_ui.step_sheet(-1))
+        panel.add_small("sheet_next", "Next Sheet",
+                        "Look at the next sheet of the nest"
+                        ).clicked.connect(lambda: self.cam_ui.step_sheet(1))
 
         panel = cam.add_panel("Toolpath")
         panel.add_big("export_dxf", "Export\nDXF",

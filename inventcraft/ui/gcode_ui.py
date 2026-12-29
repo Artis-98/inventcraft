@@ -7,6 +7,7 @@ slider, and what looks wrong listed underneath.
 """
 from __future__ import annotations
 
+import math
 import os
 from typing import Optional
 
@@ -61,12 +62,27 @@ class Plot(QtWidgets.QWidget):
             p.setPen(QtGui.QPen(QtGui.QColor(C.border), 1))
             p.drawRect(QtCore.QRectF(at(0, self.table[1]),
                                      at(self.table[0], 0)))
-        index, here = self.sim.position_at(self.t)
+        index, fraction = self.sim.progress_at(self.t)
+        here = self.sim.moves[index].point(fraction)
         ahead = QtGui.QPen(QtGui.QColor(C.text_dim), 1)
         ahead.setCosmetic(True)
         rapid = QtGui.QPen(QtGui.QColor("#9aa3ad"), 1, QtCore.Qt.DashLine)
         done = QtGui.QPen(QtGui.QColor("#3b82d6"), 2)
         for i, mv in enumerate(self.sim.moves):
+            if mv.center:
+                x, y = mv.center
+                r = mv.radius
+                box = QtCore.QRectF(at(x - r, y + r), at(x + r, y - r))
+                start = round(math.degrees(mv.angle) * 16)
+                span = round(math.degrees(mv.sweep) * 16)
+                painted = span if i < index else 0
+                if i == index:
+                    painted = round(span * fraction)
+                p.setPen(done)
+                p.drawArc(box, start, painted)
+                p.setPen(ahead)
+                p.drawArc(box, start + painted, span - painted)
+                continue
             if mv.start[:2] == mv.end[:2]:
                 continue
             a, b = at(*mv.start[:2]), at(*mv.end[:2])
@@ -193,18 +209,19 @@ def write_gcode(controller) -> Optional[str]:
     if doc is None:
         return None
     host = controller.host
-    report = doc.last_report.toolpath
-    if not report.cuts:
+    from .cam_ui import may_write, sheet_errors
+    errors, cuts = sheet_errors(doc)
+    if not cuts:
         QtWidgets.QMessageBox.information(
             host, "Write G-code",
             "There is no toolpath yet. Add a part to the sheet first.")
         return None
     force = False
-    if report.errors:
+    if errors:
         answer = QtWidgets.QMessageBox.warning(
             host, "Write G-code",
             "%d cut(s) could not be generated. Write the rest anyway?"
-            % len(report.errors),
+            % len(errors),
             QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No)
         if answer != QtWidgets.QMessageBox.Yes:
             return None
@@ -213,10 +230,10 @@ def write_gcode(controller) -> Optional[str]:
                              "%s.nc" % doc.title)
     path, _ = QtWidgets.QFileDialog.getSaveFileName(
         host, "Write G-code", suggested, GCODE_FILTER)
-    if not path:
+    if not path or not may_write(host, doc, path, "Write G-code"):
         return None
     try:
-        written = doc.export_gcode(path, force=force)
+        files = doc.export_all("gcode", path, force=force)
     except Exception as exc:                            # noqa: BLE001
         QtWidgets.QMessageBox.critical(host, "Write G-code", str(exc))
         return None
@@ -224,8 +241,13 @@ def write_gcode(controller) -> Optional[str]:
     host.status_message.setStyleSheet("")
     host.status_message.setText(
         "Wrote %s for %s, %d cut(s). MyPlasm's own kerf offset stays off: "
-        "the path is already offset." % (os.path.basename(written),
-                                         process.name, len(report.cuts)))
+        "the path is already offset." % (
+            ", ".join(os.path.basename(f) for f in files), process.name,
+            cuts))
+    # played back: the sheet being looked at
+    shown = doc.sheet_file(path, doc.current)
+    written = next((f for f in files if os.path.basename(f)
+                    == os.path.basename(shown)), files[0])
     simulate(controller, written)
     return written
 

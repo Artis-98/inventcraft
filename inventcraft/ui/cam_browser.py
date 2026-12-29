@@ -11,7 +11,7 @@ from typing import Dict, List, Optional
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..core.cam import CamDocument
+from ..core.cam import NO_SHEET, CamDocument
 from ..core.toolpath import INSIDE, OUTSIDE, SIDE_LABELS
 from .browser import InlineRenameMixin, show_tree_menu  # noqa: E402
 from . import icons
@@ -38,6 +38,9 @@ class CamBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
     flip_requested = QtCore.Signal(int)
 
     side_changed = QtCore.Signal(int, str, str)  # part, loop key, side
+
+    sheet_requested = QtCore.Signal(int)         # look at that sheet
+    send_requested = QtCore.Signal(int, int)     # part, to which sheet
 
     stock_requested = QtCore.Signal()
     add_requested = QtCore.Signal()
@@ -113,8 +116,10 @@ class CamBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
         cuts = {(c.part_id, c.key): c
                 for c in doc.last_report.toolpath.passes}
 
+        under = self._sheet_items(root, doc)
         for placed in doc.parts:
-            item = QtWidgets.QTreeWidgetItem(root, [placed.label])
+            item = QtWidgets.QTreeWidgetItem(under.get(placed.sheet, root),
+                                             [placed.label])
             item.setIcon(0, icons.icon(placed.icon, 16))
             item.setData(0, ROLE_ID, placed.id)
             item.setData(0, ROLE_KIND, "part")
@@ -186,6 +191,35 @@ class CamBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
         self.select_parts(selected)
         self.verticalScrollBar().setValue(scroll)
 
+    def _sheet_items(self, root, doc) -> Dict[int, QtWidgets.QTreeWidgetItem]:
+        """A line for each sheet, once there is more than the one, and one
+        for the parts that are on none."""
+        out: Dict[int, QtWidgets.QTreeWidgetItem] = {}
+        own = doc.own_size()
+        if len(doc.sheets) > 1:
+            for index, used in enumerate(doc.sheets):
+                size = used.size or own
+                item = QtWidgets.QTreeWidgetItem(
+                    root, ["Sheet %d   %.0f x %.0f mm   %d part(s)"
+                           % (index + 1, size[0], size[1],
+                              len(doc.on_sheet(index)))])
+                item.setIcon(0, icons.icon("cam_sheet", 16))
+                item.setData(0, ROLE_KIND, "sheet")
+                item.setData(0, ROLE_ID, index)
+                item.setToolTip(0, "Double-click to look at this sheet")
+                if index == doc.current:
+                    font = item.font(0)
+                    font.setBold(True)
+                    item.setFont(0, font)
+                out[index] = item
+        if any(p.sheet == NO_SHEET for p in doc.parts):
+            item = QtWidgets.QTreeWidgetItem(root, ["Did not fit"])
+            item.setIcon(0, icons.icon("cam_sheet", 16))
+            item.setData(0, ROLE_KIND, "nosheet")
+            item.setForeground(0, QtGui.QBrush(QtGui.QColor(C.warn)))
+            out[NO_SHEET] = item
+        return out
+
     # -- expansion survives a rebuild --------------------------------------
 
     def _key(self, item: QtWidgets.QTreeWidgetItem) -> str:
@@ -200,7 +234,18 @@ class CamBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
     def _restore_expansion(self) -> None:
         for item in self._iter_items():
             if item.childCount():
-                item.setExpanded(self._expanded.get(self._key(item), True))
+                # of the sheets, the one looked at is the one unfolded
+                kind = item.data(0, ROLE_KIND)
+                shut = (kind == "sheet" and self._doc is not None
+                        and item.data(0, ROLE_ID) != self._doc.current)
+                item.setExpanded(self._expanded.get(self._key(item),
+                                                    not shut))
+
+    def show_sheet(self, index: int) -> None:
+        """Unfold a sheet's line and fold the others."""
+        for key in [k for k in self._expanded if k.startswith("sheet:")]:
+            del self._expanded[key]
+        self._expanded["sheet:%d:None" % index] = True
 
     def _iter_items(self):
         it = QtWidgets.QTreeWidgetItemIterator(self)
@@ -246,8 +291,23 @@ class CamBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
             self._toggle_side(item)
         elif kind == "stock":
             self.stock_requested.emit()
+        elif kind == "sheet":
+            self.sheet_requested.emit(int(item.data(0, ROLE_ID)))
         elif kind == "empty":
             self.add_requested.emit()
+
+    def add_send_menu(self, menu: QtWidgets.QMenu, placed) -> None:
+        """Send to Sheet, with the others there are and a new one."""
+        send = menu.addMenu(icons.icon("cam_sheet", 16), "Send to Sheet")
+        for index in range(len(self._doc.sheets) + 1):
+            if index == placed.sheet:
+                continue
+            action = send.addAction(
+                "Sheet %d" % (index + 1) if index < len(self._doc.sheets)
+                else "New Sheet")
+            action.triggered.connect(
+                lambda _=False, i=index: self.send_requested.emit(
+                    placed.id, i))
 
     def _toggle_side(self, item: QtWidgets.QTreeWidgetItem) -> None:
         doc = self._doc
@@ -302,6 +362,8 @@ class CamBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
             mirror.setToolTip("Turn this copy over on the sheet")
             mirror.triggered.connect(lambda: self.mirror_toggled.emit(pid))
 
+            self.add_send_menu(menu, placed)
+
             menu.addSeparator()
             suppress = menu.addAction(
                 icons.icon("suppress", 16),
@@ -312,6 +374,11 @@ class CamBrowser(InlineRenameMixin, QtWidgets.QTreeWidget):
             delete = menu.addAction(icons.icon("delete", 16), "Delete")
             delete.triggered.connect(
                 lambda: self.part_delete_requested.emit(pid))
+
+        elif kind == "sheet":
+            index = int(item.data(0, ROLE_ID))
+            look = menu.addAction(icons.icon("top", 16), "Show This Sheet")
+            look.triggered.connect(lambda: self.sheet_requested.emit(index))
 
         elif kind == "cutface":
             pid = int(item.data(0, ROLE_ID))

@@ -541,8 +541,15 @@ CAM_ACTIONS = {
     "remove_part": "{part (its name or id)}",
     "move": "{part, position [x, y], rotation?, mirror?}: by hand",
     "arrange": "every part laid out again, by box, rows across the sheet",
-    "dxf": "{out (absolute .dxf)}: the cut paths",
-    "gcode": "{out (absolute path)}: G-code for the sheet's process",
+    "nest": "{mode? (shape: by outline, or straight: cuts from edge to "
+            "edge), turns? (none, 180, 90, 45, 15), gap?, seconds? (15), "
+            "count? (of the sheet's own size), sizes? ([[width, height, "
+            "count or \"\"]]), keep_manual?}: laid out close together on as "
+            "few sheets as will do; add_part's count sets how many",
+    "dxf": "{out (absolute .dxf)}: the cut paths, a file a sheet, numbered "
+           "when there are several",
+    "gcode": "{out (absolute path)}: G-code for the sheet's process, a file "
+             "a sheet",
 }
 
 
@@ -642,11 +649,28 @@ def cam_sheet(ws: Workspace, action: str, path: str,
     elif action == "arrange":
         sheet.rebuild()
         sheet.auto_arrange()
+    elif action == "nest":
+        known = set(sheet.nest.to_dict())
+        for key in args:
+            if key not in known:
+                raise BridgeError("BAD_VALUE", "a nest has no %s; it has %s"
+                                  % (key, ", ".join(sorted(known))))
+        given = {**sheet.nest.to_dict(), **args}
+        if str(given["turns"]) not in cam.NEST_TURNS:
+            raise BridgeError("BAD_VALUE", "turns: one of %s"
+                              % ", ".join(cam.NEST_TURNS))
+        sheet.nest = cam.NestSettings.from_dict(given)
+        sheet.rebuild()
+        try:
+            sheet.run_nest()
+        except ValueError as exc:
+            raise BridgeError("BAD_VALUE", str(exc))
     report = sheet.rebuild()
     out: Dict[str, Any] = {"path": path, "report": report.message,
                            "parts": [{"id": p.id, "name": p.name,
                                       "position": list(p.position),
-                                      "rotation": p.rotation}
+                                      "rotation": p.rotation,
+                                      "sheet": p.sheet + 1}
                                      for p in sheet.parts],
                            "settings": {"width": sheet.sheet_width,
                                         "height": sheet.sheet_height,
@@ -654,6 +678,14 @@ def cam_sheet(ws: Workspace, action: str, path: str,
                                         "margin": sheet.margin,
                                         "process": sheet.process,
                                         "tool": sheet.tool_diameter}}
+    if len(sheet.sheets) > 1 or sheet.left_out():
+        out["sheets"] = [
+            {"size": list(s.size or sheet.own_size()),
+             "parts": len(sheet.on_sheet(i)),
+             "used": round(sheet.used_share(i), 4),
+             **({"offcut": list(s.offcut)} if s.offcut else {})}
+            for i, s in enumerate(sheet.sheets)]
+        out["did_not_fit"] = [p.name for p in sheet.left_out()]
     if report.errors:
         out["errors"] = list(report.errors)
     if report.warnings:
@@ -664,12 +696,17 @@ def cam_sheet(ws: Workspace, action: str, path: str,
         target = str(args.get("out", ""))
         if not os.path.isabs(target):
             raise BridgeError("BAD_VALUE", "out: an absolute path")
-        if os.path.exists(target) and not overwrite:
-            raise BridgeError("WOULD_OVERWRITE", "%s is there already" % target,
+        try:
+            there = sheet.already_there(target)
+        except fileformat.FileFormatError as exc:
+            raise BridgeError("BAD_VALUE", str(exc)) from exc
+        if there and not overwrite:
+            raise BridgeError("WOULD_OVERWRITE", "%s is there already"
+                              % ", ".join(there),
                               ["overwrite=true replaces it."])
         try:
-            out["written"] = (sheet.export_dxf(target) if action == "dxf"
-                              else sheet.export_gcode(target))
+            written = sheet.export_all(action, target)
+            out["written"] = written[0] if len(written) == 1 else written
         except Exception as exc:                        # noqa: BLE001
             raise BridgeError("BAD_VALUE", str(exc))
     out["summary"] = "%s: %s" % (action, report.message)

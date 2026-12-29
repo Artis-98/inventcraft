@@ -14,6 +14,7 @@ import harness  # noqa: E402,F401
 
 from inventcraft.core import cam, dxf, fileformat, kernel, sheet, toolpath  # noqa: E402
 from inventcraft.core.assembly import open_any                              # noqa: E402
+from inventcraft.core.fileformat import FileFormatError
 from inventcraft.core.cam import CamDocument                                # noqa: E402
 from inventcraft.core.document import Document                              # noqa: E402
 from inventcraft.core.features import (                                     # noqa: E402
@@ -443,6 +444,21 @@ back.rebuild()
 
 
 # ==========================================================================
+print("a part without a body must not disappear from the export")
+blank = back.add_part(Document().save(os.path.join(WORK, "Blank")))
+report = back.rebuild()
+check("valid cuts are still available", bool(report.toolpath.cuts))
+for kind, ext in (("dxf", ".dxf"), ("gcode", ".nc")):
+    target = os.path.join(WORK, "partial" + ext)
+    try:
+        back.export_all(kind, target)
+    except FileFormatError as exc:
+        check("incomplete " + kind, "Blank" in str(exc) and not os.path.exists(target))
+    else:
+        check("refuse partial " + kind, False)
+blank.suppressed = True
+check("suppression is intentional", back.rebuild().toolpath.ok)
+
 print("a missing part is reported, and the rest still generates")
 
 os.remove(plate_path)

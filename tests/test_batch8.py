@@ -427,6 +427,21 @@ cam.rebuild()
 cam.save(cam.path)
 check("the process is saved with the sheet",
       CamDocument.load(cam.path).process == "Plasma, 1 to 3 mm steel")
+jets = [p for p in gcode.BUILT_IN if p.kind == "waterjet"]
+assert len(jets) == 1, jets
+jet = jets[0]
+trial = CamDocument.load(cam.path)
+check("generic waterjet is selectable and sets compensation",
+      trial.apply_process(jet.name) and trial.tool().diameter == jet.kerf > 0
+      and gcode.for_thickness(3, jet.kind) == jet and not jet.arcs)
+trial.rebuild()
+water = trial.export_gcode(os.path.join(WORK, "Water.nc"))
+with open(water, encoding="ascii") as fp:
+    program = fp.read()
+check("waterjet has its own description and feed",
+      "Waterjet" in program and "torch" not in program
+      and "F%g" % jet.feed in program and "jet on" in program
+      and not gcode.simulate(program, (1000, 600)).problems)
 out = cam.export_gcode(os.path.join(WORK, "Nest.nc"))
 text = open(out, encoding="ascii").read()
 check("plasma G-code: millimetres, absolute, torch on and off per cut",

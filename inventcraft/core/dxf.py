@@ -355,8 +355,9 @@ def _write_edge(document: DxfDocument, edge, plane: SketchPlane,
     document.line(flat(curve.Value(first)), flat(curve.Value(last)), layer)
 
 
-def toolpath_to_dxf(report, path: str) -> str:
-    """Write a CAM toolpath out: the offset centrelines and nothing else.
+def toolpath_to_dxf(report, path: str,
+                    saw_cuts: Sequence[Tuple[float, float, float, float]] = ()) -> str:
+    """Write compensated outlines followed by optional straight saw cuts.
 
     The geometry is already compensated, already in millimetres and already
     in the XY plane, so this is a straight transcription.  Entities are
@@ -376,6 +377,8 @@ def toolpath_to_dxf(report, path: str) -> str:
 
     if not document.entities:
         raise KernelError("this toolpath produced no curves to export")
+    for x0, y0, x1, y1 in saw_cuts:
+        document.line((x0, y0), (x1, y1), "SAW_CUTS")
     return document.save(path)
 
 

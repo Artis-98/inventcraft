@@ -6,7 +6,8 @@
   out, which the toolpath is offset by half of), its feeds, and for the
   torch its pierce height, pierce delay and cut height.  Your own go in
   the settings folder as ``processes.json``, and replace a built-in one
-  of the same name.
+  of the same name. Set "arcs": true in a process only for controllers
+  accepting G17 G2/G3 with incremental I/J. Omitted means lines only.
 * ``plasma(report, process)``: a CAM sheet's compensated cuts as G-code
   for MyPlasm: millimetres, absolute, each cut a rapid to its start, the
   torch lit (M3), a pause to pierce, the cut, the torch out (M5).  The
@@ -31,7 +32,8 @@ from typing import List, Optional, Tuple
 PLASMA = "plasma"
 SPINDLE = "spindle"
 KNIFE = "knife"
-KINDS = (PLASMA, SPINDLE, KNIFE)
+WATERJET = "waterjet"
+KINDS = (PLASMA, SPINDLE, KNIFE, WATERJET)
 
 
 @dataclass
@@ -49,10 +51,12 @@ class Process:
     spindle_rpm: float = 0.0
     max_thickness: float = 0.0      # the thickest it is meant for; 0 any
     notes: str = ""
+    arcs: bool = False              # true XY circles as G2/G3 with incremental I,J
 
     def describe(self) -> str:
-        if self.kind == PLASMA:
-            return ("Plasma, kerf %g mm, %g mm/min, pierce %g s at %g mm, "
+        if self.kind in (PLASMA, WATERJET):
+            label = "Waterjet" if self.kind == WATERJET else "Plasma"
+            return (label + ", kerf %g mm, %g mm/min, pierce %g s at %g mm, "
                     "cut at %g mm" % (self.kerf, self.feed, self.pierce_delay,
                                       self.pierce_height, self.cut_height))
         if self.kind == SPINDLE:
@@ -81,6 +85,10 @@ BUILT_IN = [
     Process("Spindle, 3 mm cutter, light passes", SPINDLE, kerf=3.0,
             feed=500.0, plunge_feed=120.0, safe_z=5.0, step_down=0.3,
             spindle_rpm=20000.0),
+    Process("Waterjet, generic example", WATERJET, kerf=1.0, feed=500.0,
+            pierce_height=3.0, pierce_delay=1.0, cut_height=2.0,
+            notes="Illustrative only. Check material, kerf, feed, piercing "
+                  "and controller commands before use."),
     Process("Drag knife", KNIFE, kerf=0.0, feed=1500.0, safe_z=3.0),
 ]
 
@@ -165,18 +173,72 @@ def edge_points(edge, tolerance: float = 0.02) -> List[Tuple[float, float]]:
     return pts
 
 
+def _path(cut, arcs=False):
+    """Directed XY endpoints and optional (G code, centre) for the incoming move."""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.GeomAbs import GeomAbs_Circle
+    from OCP.TopAbs import TopAbs_REVERSED
+
+    last = None
+    for edge in cut.edges():
+        curve = BRepAdaptor_Curve(edge) if arcs else None
+        circle = curve.Circle() if arcs and curve.GetType() == GeomAbs_Circle else None
+        if circle and abs(circle.Axis().Direction().Z()) > 1 - 1e-12:
+            a, b = curve.FirstParameter(), curve.LastParameter()
+            if edge.Orientation() == TopAbs_REVERSED:
+                a, b = b, a
+            start, end = curve.Value(a), curve.Value(b)
+            pts = [(start.X(), start.Y()), (end.X(), end.Y())]
+        else:
+            circle = None
+            pts = edge_points(edge)
+        # Some wires return an edge back to front. Reverse its sweep too.
+        if last and math.dist(last, pts[-1]) < math.dist(last, pts[0]) - 1e-6:
+            pts.reverse()
+            if circle:
+                a, b = b, a
+        if last is None or math.dist(last, pts[0]) > 1e-6:
+            last = pts[0]
+            yield last, None
+        arc = None
+        if circle:
+            centre = circle.Location()
+            code = "G3" if (b - a) * circle.Axis().Direction().Z() > 0 else "G2"
+            arc = (code, centre.X(), centre.Y())
+            # Split closed circles, including those closed at output precision.
+            if abs(b - a) > math.pi and math.dist(*pts) < .002:
+                mid = curve.Value((a + b) / 2)
+                pts.insert(1, (mid.X(), mid.Y()))
+        for point in pts[1:]:
+            if math.dist(last, point) > 1e-6:
+                yield point, arc
+                last = point
+
+
 def pass_points(cut) -> List[Tuple[float, float]]:
     """A toolpath pass, its leads included, as one run of points."""
-    out: List[Tuple[float, float]] = []
-    for e in cut.edges():
-        pts = edge_points(e)
-        if out and pts and math.dist(out[-1], pts[-1]) < \
-                math.dist(out[-1], pts[0]) - 1e-6:
-            pts.reverse()           # an edge the explorer gave back to front
-        for p in pts:
-            if not out or math.dist(out[-1], p) > 1e-6:
-                out.append(p)
-    return out
+    return [point for point, _ in _path(cut)]
+
+
+def _program_pass(cut, process):
+    points, moves = [], []
+    for (x, y), arc in _path(cut, process.arcs is True):
+        if points:
+            xy = "X%s Y%s" % (_f(x), _f(y))
+            line = "G1 " + xy
+            if arc:
+                code, cx, cy = arc
+                # I/J are relative to the actual rounded start. A tiny edge
+                # rounding to no travel must never become a full revolution.
+                px, py = points[-1]
+                i, j = _f(cx - float(_f(px))), _f(cy - float(_f(py)))
+                if (_f(px), _f(py)) != (_f(x), _f(y)) and (i, j) != ("0", "0"):
+                    line = "%s %s I%s J%s" % (code, xy, i, j)
+            if not moves:
+                line += " F" + _f(process.feed)
+            moves.append(line)
+        points.append((x, y))
+    return points, moves
 
 
 def _f(v: float) -> str:
@@ -191,26 +253,24 @@ def _header(name: str, process: Process) -> List[str]:
 
 
 def plasma(report, process: Process, name: str = "InventCraft") -> str:
-    """The cuts as G-code for MyPlasm's plasma table."""
+    """Pierce-and-cut program with M3/M5 switching."""
+    tool = "jet" if process.kind == WATERJET else "torch"
     lines = _header(name, process)
     lines.append("G0 Z%s" % _f(process.safe_z))
     for cut in report.cuts:
-        pts = pass_points(cut)
+        pts, moves = _program_pass(cut, process)
         if len(pts) < 2:
             continue
         lines.append("(%s: %s)" % (cut.part_name or "part",
                                    cut.label or cut.key))
         lines.append("G0 X%s Y%s" % (_f(pts[0][0]), _f(pts[0][1])))
         lines.append("G0 Z%s" % _f(process.pierce_height))
-        lines.append("M3 (torch on)")
+        lines.append("M3 (%s on)" % tool)
         lines.append("G4 P%s (pierce)" % _f(process.pierce_delay))
         lines.append("G1 Z%s F%s" % (_f(process.cut_height),
                                      _f(process.plunge_feed)))
-        lines.append("G1 X%s Y%s F%s" % (_f(pts[1][0]), _f(pts[1][1]),
-                                         _f(process.feed)))
-        for x, y in pts[2:]:
-            lines.append("G1 X%s Y%s" % (_f(x), _f(y)))
-        lines.append("M5 (torch off)")
+        lines.extend(moves)
+        lines.append("M5 (%s off)" % tool)
         lines.append("G0 Z%s" % _f(process.safe_z))
     lines.append("G0 X0 Y0")
     lines.append("M30")
@@ -233,7 +293,7 @@ def milling(report, process: Process, thickness: float,
     lines.append("M3 S%s (spindle on)" % _f(process.spindle_rpm))
     lines.append("G4 P2 (spin up)")
     for cut in report.cuts:
-        pts = pass_points(cut)
+        pts, moves = _program_pass(cut, process)
         if len(pts) < 2:
             continue
         lines.append("(%s: %s, %d passes)" % (
@@ -246,10 +306,7 @@ def milling(report, process: Process, thickness: float,
                 lines.append("G0 Z1")
                 lines.append("G0 X%s Y%s" % (_f(pts[0][0]), _f(pts[0][1])))
             lines.append("G1 Z%s F%s" % (_f(level), _f(process.plunge_feed)))
-            lines.append("G1 X%s Y%s F%s" % (_f(pts[1][0]), _f(pts[1][1]),
-                                             _f(process.feed)))
-            for x, y in pts[2:]:
-                lines.append("G1 X%s Y%s" % (_f(x), _f(y)))
+            lines.extend(moves)
         lines.append("G0 Z%s" % _f(process.safe_z))
     lines.append("M5 (spindle off)")
     lines.append("G0 X0 Y0")
@@ -279,9 +336,57 @@ class Move:
     feed: float
     on: bool                        # the torch or spindle running
 
+    center: Optional[Tuple[float, float]] = None
+    sweep: float = 0.0              # signed radians, positive counterclockwise
+
+    @property
+    def radius(self):
+        return math.dist(self.start[:2], self.center)
+
+    @property
+    def angle(self):
+        return math.atan2(self.start[1] - self.center[1],
+                          self.start[0] - self.center[0])
+
+    @property
+    def xy_length(self):
+        if self.center:
+            return self.radius * abs(self.sweep)
+        return math.dist(self.start[:2], self.end[:2])
+
     @property
     def length(self) -> float:
+        if self.center:
+            return math.hypot(self.xy_length, self.end[2] - self.start[2])
         return math.dist(self.start, self.end)
+
+    def point(self, k):
+        if not self.center or k <= 0 or k >= 1:
+            return tuple(a + (b - a) * k for a, b in zip(self.start, self.end))
+        angle = self.angle + k * self.sweep
+        return (self.center[0] + self.radius * math.cos(angle),
+                self.center[1] + self.radius * math.sin(angle),
+                self.start[2] + k * (self.end[2] - self.start[2]))
+
+    def set_arc(self, i, j, direction):
+        cx, cy = self.start[0] + i, self.start[1] + j
+        x, y = self.end[0] - cx, self.end[1] - cy
+        radius = math.hypot(i, j)
+        if not radius or abs(math.hypot(x, y) - radius) > .01:
+            raise ValueError("invalid I/J arc")
+        self.center = (cx, cy)
+        span = ((math.atan2(y, x) - self.angle) * direction) % math.tau
+        self.sweep = direction * (span or math.tau)
+
+    def extrema(self):
+        """Only cardinal points actually traversed can extend the bounds."""
+        for n in range(4):
+            angle = n * math.pi / 2
+            distance = (angle - self.angle if self.sweep > 0
+                        else self.angle - angle) % math.tau
+            if distance <= abs(self.sweep):
+                yield (self.center[0] + self.radius * math.cos(angle),
+                       self.center[1] + self.radius * math.sin(angle))
 
 
 @dataclass
@@ -309,16 +414,20 @@ class Simulation:
         program by time: the index of the move it is on, and the point."""
         if not self.moves:
             return 0, (0.0, 0.0, 0.0)
+        i, fraction = self.progress_at(t)
+        return i, self.moves[i].point(fraction)
+
+    def progress_at(self, t: float) -> Tuple[int, float]:
+        """Move index and fraction travelled, shared by lines and arcs."""
         goal = max(0.0, min(1.0, t)) * self._total_time()
         spent = 0.0
         for i, mv in enumerate(self.moves):
             dt = self._time(mv)
             if spent + dt >= goal:
                 k = (goal - spent) / dt if dt > 0 else 1.0
-                p = tuple(a + (b - a) * k for a, b in zip(mv.start, mv.end))
-                return i, p
+                return i, k
             spent += dt
-        return len(self.moves) - 1, self.moves[-1].end
+        return len(self.moves) - 1, 1.0
 
     RAPID = 6000.0                  # mm/min, the gantry's travel
 
@@ -352,6 +461,7 @@ def simulate(text: str, table: Optional[Tuple[float, float]] = None,
         words = [(w.upper(), float(v)) for w, v in _WORD.findall(line)]
         target = list(pos)
         moved = False
+        offsets = {}
         for w, v in words:
             if w == "G":
                 g = int(round(v))
@@ -379,18 +489,27 @@ def simulate(text: str, table: Optional[Tuple[float, float]] = None,
                     on = False
             elif w == "F":
                 feed = v * (25.4 if inch else 1.0)
+            elif w in "IJ":
+                offsets[w] = v * (25.4 if inch else 1.0)
             elif w in "XYZ":
                 k = "XYZ".index(w)
                 val = v * (25.4 if inch else 1.0)
                 target[k] = val if absolute else pos[k] + val
                 moved = True
-        if moved and mode in (0, 1, 2, 3):
+        if moved or (mode in (2, 3) and offsets):
             mv = Move(n, mode == 0, tuple(pos), tuple(target), feed, on)
             if mode in (2, 3):
-                sim.problems.append("Line %d: arcs are read as straight "
-                                    "lines here" % n)
+                try:
+                    mv.set_arc(offsets.get("I", 0), offsets.get("J", 0),
+                               1 if mode == 3 else -1)
+                except ValueError as exc:
+                    sim.problems.append("Line %d: %s" % (n, exc))
+                else:
+                    for x, y in mv.extrema():
+                        xs.append(x)
+                        ys.append(y)
             sim.moves.append(mv)
-            horizontal = math.dist(mv.start[:2], mv.end[:2]) > 1e-9
+            horizontal = mv.xy_length > 1e-9
             if mv.rapid:
                 sim.rapid_length += mv.length
                 low = min(mv.start[2], mv.end[2]) < -1e-9
@@ -404,7 +523,7 @@ def simulate(text: str, table: Optional[Tuple[float, float]] = None,
                 if feed <= 0 and len(sim.problems) < 50:
                     sim.problems.append("Line %d: a cut with no feed set" % n)
                 if horizontal:
-                    sim.cut_length += math.dist(mv.start[:2], mv.end[:2])
+                    sim.cut_length += mv.xy_length
                     if not on and len(sim.problems) < 50:
                         sim.problems.append("Line %d: cutting with the torch "
                                             "or spindle off" % n)

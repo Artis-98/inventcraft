@@ -668,6 +668,11 @@ with cutter compensation applied by InventCraft.
 - **Auto Arrange** grids parts by bounding box with a gap of 1.5 tool
   diameters, plus the clamp margin and the tool radius at the sheet edge.
   Parts moved by hand keep their positions through a regenerate
+- **Nest Parts** lays them out on as few sheets as it can: by **true shape**,
+  small parts in the bays and holes of large ones, or for **straight cuts**
+  from edge to edge, as a saw or a guillotine makes them. How far a part may
+  turn is set for all or part by part (half turns keep the grain), sheets may
+  be of several sizes and numbers, and each sheet exports to its own file
 - Outer profiles offset outward, holes and slots inward, per profile, using
   OCCT's 2D offset so arcs stay arcs. Tangential lead in and lead out
 - Holes are cut before the outline that frees the part

@@ -20,7 +20,9 @@ would throw away decisions the user made:
 
 from __future__ import annotations
 
+import hashlib
 import json
+import math
 import os
 import time
 from dataclasses import dataclass, field
@@ -28,7 +30,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from OCP.TopoDS import TopoDS, TopoDS_Face, TopoDS_Shape
 
-from . import fileformat, kernel, sheet as sheetlib, toolpath, unsaved
+from . import (fileformat, kernel, nesting, sheet as sheetlib, toolpath,
+               unsaved)
 from .fileformat import CAM, PART, BrokenLink, ComponentRef, FileFormatError
 from .naming import ShapeRef
 from .params import ExpressionError, ParameterTable, evaluate
@@ -42,6 +45,12 @@ from .toolpath import INSIDE, OUTSIDE, Job, Sheet, Tool, ToolpathReport
 GAP_DIAMETERS = 1.5
 # and this many millimetres where the tool has no width, a drag knife's
 KNIFE_GAP = 2.0
+
+# how a nest may turn a part: a step in degrees, nought for not at all
+NEST_TURNS = {"none": 0.0, "180": 180.0, "90": 90.0, "45": 45.0, "15": 15.0}
+TRUE_SHAPE, STRAIGHT_CUTS = "shape", "straight"
+# a part left out of the nest is on no sheet
+NO_SHEET = -1
 
 
 def _number(expression: str, scope: Dict[str, float], default: float) -> float:
@@ -104,6 +113,8 @@ class PlacedPart:
     manual: bool = False                        # moved by hand
     laid_out: bool = False                      # has ever been given a spot
     suppressed: bool = False
+    sheet: int = 0                              # NO_SHEET: did not fit
+    turns: str = ""                             # NEST_TURNS; "": the nest's
     cut_face: CutFace = field(default_factory=CutFace)
     sides: Dict[str, str] = field(default_factory=dict)
     # filled in by a rebuild
@@ -146,6 +157,8 @@ class PlacedPart:
                 "rotation": float(self.rotation), "mirror": self.mirror,
                 "manual": self.manual, "laid_out": self.laid_out,
                 "suppressed": self.suppressed,
+                **({"sheet": self.sheet} if self.sheet else {}),
+                **({"turns": self.turns} if self.turns else {}),
                 "cut_face": self.cut_face.to_dict(), "sides": dict(self.sides)}
 
     @classmethod
@@ -160,9 +173,92 @@ class PlacedPart:
                    manual=bool(data.get("manual", False)),
                    laid_out=bool(data.get("laid_out", True)),
                    suppressed=bool(data.get("suppressed", False)),
+                   sheet=int(data.get("sheet", 0)),
+                   turns=str(data.get("turns", "")),
                    cut_face=CutFace.from_dict(data.get("cut_face", {})),
                    sides={str(k): str(v)
                           for k, v in (data.get("sides") or {}).items()})
+
+
+@dataclass
+class UsedSheet:
+    """One sheet of the job.  A size of its own, or the document's."""
+
+    size: Optional[Tuple[float, float]] = None
+    # straight cuts, and the biggest piece left whole, as the nest left them
+    cuts: List[Tuple[float, float, float, float]] = field(
+        default_factory=list)
+    offcut: Optional[Tuple[float, float, float, float]] = None
+    # Only a new nest may establish the geometry behind these saw lines.
+    saw_signature: str = ""
+
+    def to_dict(self) -> Dict[str, Any]:
+        out: Dict[str, Any] = {}
+        if self.size:
+            out["size"] = list(self.size)
+        if self.cuts:
+            out["cuts"] = [list(c) for c in self.cuts]
+            out["saw_signature"] = self.saw_signature
+        if self.offcut:
+            out["offcut"] = list(self.offcut)
+        return out
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "UsedSheet":
+        def of(row):
+            return tuple(float(v) for v in row) if row else None
+        signature = data.get("saw_signature")
+        if data.get("cuts") and not signature:
+            # Older files cannot prove which linked geometry was nested.
+            return cls(size=of(data.get("size")))
+        return cls(size=of(data.get("size")), offcut=of(data.get("offcut")),
+                   cuts=[of(c) for c in data.get("cuts", [])],
+                   saw_signature=signature or "")
+
+
+@dataclass
+class NestSettings:
+    """What a nest is asked for."""
+
+    mode: str = TRUE_SHAPE
+    turns: str = "90"
+    gap: str = ""                       # between parts; "" works it out
+    keep_manual: bool = False           # leave what was placed by hand
+    seconds: float = 15.0
+    # how many of the document's own sheet there are, "" for any number
+    count: str = ""
+    # more sizes: width, height, how many
+    sizes: List[List[str]] = field(default_factory=list)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"mode": self.mode, "turns": self.turns, "gap": self.gap,
+                "keep_manual": self.keep_manual, "seconds": self.seconds,
+                "count": self.count, "sizes": [list(r) for r in self.sizes]}
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "NestSettings":
+        turns = str(data.get("turns", "90"))
+        return cls(mode=(STRAIGHT_CUTS if data.get("mode") == STRAIGHT_CUTS
+                         else TRUE_SHAPE),
+                   turns=turns if turns in NEST_TURNS else "90",
+                   gap=str(data.get("gap", "")),
+                   keep_manual=bool(data.get("keep_manual", False)),
+                   seconds=float(data.get("seconds", 15.0)),
+                   count=str(data.get("count", "")),
+                   sizes=[([str(v) for v in row] + ["", "", ""])[:3]
+                          for row in data.get("sizes", [])])
+
+
+@dataclass
+class NestJob:
+    """A nest ready to be worked out, away from the document it is for."""
+
+    search: Any = None
+    origin: float = 0.0
+    sizes: List[Optional[Tuple[float, float]]] = field(default_factory=list)
+    stocks: List[nesting.Stock] = field(default_factory=list)
+    gap: float = 0.0
+    straight: bool = False
 
 
 @dataclass
@@ -225,6 +321,11 @@ class CamDocument:
         self.shape: Optional[TopoDS_Shape] = None
         self.last_report = CamReport()
 
+        # the sheets it takes, and which of them is being looked at
+        self.sheets: List[UsedSheet] = [UsedSheet()]
+        self.current = 0
+        self.nest = NestSettings()
+
         self._next_id = 1
         self._undo: List[str] = []
         self._redo: List[str] = []
@@ -259,11 +360,18 @@ class CamDocument:
         return self.params.scope()
 
     def stock(self) -> Sheet:
+        """The sheet being looked at."""
         scope = self.scope()
-        return Sheet(width=_number(self.sheet_width, scope, 1500.0),
-                     height=_number(self.sheet_height, scope, 3000.0),
+        size = self.sheets[self.current].size or self.own_size()
+        return Sheet(width=size[0], height=size[1],
                      thickness=_number(self.sheet_thickness, scope, 3.0),
                      margin=_number(self.margin, scope, 15.0))
+
+    def own_size(self) -> Tuple[float, float]:
+        """The size set in Sheet and Tool, whatever sheet is looked at."""
+        scope = self.scope()
+        return (_number(self.sheet_width, scope, 1500.0),
+                _number(self.sheet_height, scope, 3000.0))
 
     def tool(self) -> Tool:
         return Tool(diameter=_number(self.tool_diameter, self.scope(), 6.0),
@@ -331,17 +439,98 @@ class CamDocument:
             name=os.path.basename(target_path),
             label=label or stem)
         placed = PlacedPart(id=self.new_id(), ref=ref,
-                            name=self.unique_name(label or stem))
+                            name=self.unique_name(label or stem),
+                            sheet=self.current)
         self.parts.append(placed)
         self.modified = True
         return placed
 
     def remove_part(self, part_id: int) -> None:
+        for placed in self.parts:
+            if placed.id == part_id:
+                self._disturbed(placed.sheet)
         self.parts = [p for p in self.parts if p.id != part_id]
         self.modified = True
 
     def active(self) -> List[PlacedPart]:
         return [p for p in self.parts if not p.suppressed]
+
+    # -------------------------------------------------------------- sheets
+
+    def on_sheet(self, index: Optional[int] = None) -> List[PlacedPart]:
+        """What lies on a sheet: the one looked at, unless told which."""
+        index = self.current if index is None else index
+        return [p for p in self.active() if p.sheet == index]
+
+    def left_out(self) -> List[PlacedPart]:
+        """What the last nest found no room for."""
+        return [p for p in self.active() if p.sheet == NO_SHEET]
+
+    def show_sheet(self, index: int) -> bool:
+        """Look at another sheet."""
+        index = max(0, min(int(index), len(self.sheets) - 1))
+        if index == self.current:
+            return False
+        self.current = index
+        return True
+
+    def send_to_sheet(self, part_id: int, index: int) -> bool:
+        """Put a part on another sheet, or on a new one after the last."""
+        placed = self.part(part_id)
+        if placed is None or not 0 <= index <= len(self.sheets):
+            return False
+        self._disturbed(placed.sheet)
+        if index == len(self.sheets):
+            self.sheets.append(UsedSheet())
+        self._disturbed(index)
+        placed.sheet = index
+        placed.manual = True
+        if not placed.laid_out:
+            stock = self.sheets[index].size or self.own_size()
+            placed.position = [stock[0] / 2.0, stock[1] / 2.0]
+            placed.laid_out = True
+        self.modified = True
+        return True
+
+    def _disturbed(self, index: int) -> None:
+        """A sheet no longer lies as the nest left it."""
+        if 0 <= index < len(self.sheets):
+            self.sheets[index].cuts = []
+            self.sheets[index].offcut = None
+            self.sheets[index].saw_signature = ""
+
+    def _saw_signature(self, index: int, items=None) -> str:
+        """Fingerprint the actual nest inputs, independent of file names.
+
+        At layout time use the search's original rings. On rebuild compare
+        them with the newly flattened profiles, even on first open.
+        """
+        sheet = self.sheets[index]
+        parts = []
+        for p in self.on_sheet(index):
+            if items is None:
+                if p.profile is None or p.profile.outer is None:
+                    return ""
+                item = self.nest_item(p, self.nest.turns)
+            else:
+                item = items.get(p.id)
+                if item is None:
+                    return ""
+            parts.append((p.id, p.position, float(p.rotation), p.mirror,
+                          p.cut_face.flip, item.rings, item.slack))
+        if not parts:
+            return ""
+        layout = (sheet.size or self.own_size(),
+                  _number(self.margin, self.scope(), 15.0), self.tool().diameter,
+                  parts, sheet.cuts, sheet.offcut)
+        encoded = json.dumps(layout, separators=(",", ":")).encode("ascii")
+        return hashlib.sha256(encoded).hexdigest()
+
+    def _check_saw_layout(self, index: int) -> None:
+        sheet = self.sheets[index]
+        if sheet.cuts and (not sheet.saw_signature or
+                           sheet.saw_signature != self._saw_signature(index)):
+            self._disturbed(index)
 
     def part_path(self, placed: PlacedPart,
                   base_dir: Optional[str] = None) -> Optional[str]:
@@ -400,12 +589,9 @@ class CamDocument:
 
             self._resolve_cut_face(placed, report)
 
-        jobs = [Job(part_id=p.id, name=p.label, profile=p.profile,
-                    position=(p.position[0], p.position[1]),
-                    rotation=p.rotation, mirror=p.mirror, sides=dict(p.sides))
-                for p in self.active() if p.profile is not None]
-        report.toolpath = toolpath.generate(jobs, self.tool(), self.stock(),
-                                            self.leads())
+        for index in range(len(self.sheets)):
+            self._check_saw_layout(index)
+        report.toolpath = self.sheet_toolpath()
         report.warnings.extend(report.toolpath.warnings)
         from . import gcode
         picked, sheet = gcode.find(self.process), self.stock().thickness
@@ -414,13 +600,37 @@ class CamDocument:
                 "%s is meant for up to %g mm but the sheet is %g mm - pick "
                 "another process" % (picked.name, picked.max_thickness,
                                      sheet))
-        report.errors.extend(report.toolpath.errors)
+        report.errors.extend(e for e in report.toolpath.errors
+                             if e not in report.errors)
+        missed = self.left_out()
+        if missed:
+            report.warnings.insert(0, "%d part(s) did not fit on the sheets "
+                                      "there are" % len(missed))
 
         self.shape = self.preview_shape()
-        report.placed = sum(1 for p in self.active() if p.profile is not None)
+        report.placed = sum(1 for p in self.on_sheet()
+                            if p.profile is not None)
         report.ok = not report.missing and not report.errors
         report.duration = time.perf_counter() - started
         self.last_report = report
+        return report
+
+    def sheet_toolpath(self) -> ToolpathReport:
+        """The cuts of the sheet being looked at, from the parts as they
+        were last read."""
+        jobs = [Job(part_id=p.id, name=p.label, profile=p.profile,
+                    position=(p.position[0], p.position[1]),
+                    rotation=p.rotation, mirror=p.mirror, sides=dict(p.sides))
+                for p in self.on_sheet() if p.profile is not None]
+        report = toolpath.generate(jobs, self.tool(), self.stock(), self.leads())
+        # A failed part never reaches generate(). Keep it in the export
+        # checks so writing only the remaining cuts needs explicit consent.
+        for part in self.on_sheet():
+            if part.profile is None:
+                error = part.error or "no cutting profile"
+                if part.label not in error:
+                    error = "%s: %s" % (part.label, error)
+                report.errors.append(error)
         return report
 
     def _resolve_cut_face(self, placed: PlacedPart, report: CamReport) -> None:
@@ -549,7 +759,8 @@ class CamDocument:
         x0, y0, x1 = x0 + radius, y0 + radius, x1 - radius
 
         cursor_x, cursor_y, row_height, arranged = x0, y0, 0.0, 0
-        for placed in self.active():
+        self._disturbed(self.current)
+        for placed in self.on_sheet():
             if placed.profile is None:
                 continue
             bx0, by0, bx1, by1 = sheetlib.placed_bbox(
@@ -588,7 +799,191 @@ class CamDocument:
         if mirror is not None:
             placed.mirror = bool(mirror)
         placed.manual = True
+        self._disturbed(placed.sheet)
         self.modified = True
+
+    # --------------------------------------------------------------- nesting
+
+    def copies(self, placed: PlacedPart) -> List[PlacedPart]:
+        """The part and every other laid down just like it."""
+        def like(p: PlacedPart):
+            return (p.ref.path, p.mirror, p.cut_face.flip, p.suppressed,
+                    json.dumps(p.cut_face.to_dict(), sort_keys=True),
+                    sorted(p.sides.items()))
+        wanted = like(placed)
+        return [p for p in self.parts if like(p) == wanted]
+
+    def set_quantity(self, placed: PlacedPart, count: int) -> None:
+        """How many there are of a part, copies added or the last taken."""
+        there = self.copies(placed)
+        count = max(1, int(count))
+        for extra in there[count:]:
+            self.remove_part(extra.id)
+        at = self.parts.index(there[min(count, len(there)) - 1]) + 1
+        base = placed.name.rsplit(":", 1)[0] or placed.label
+        for _ in range(count - len(there)):
+            copy = PlacedPart.from_dict(json.loads(json.dumps(
+                placed.to_dict())))
+            copy.id = self.new_id()
+            copy.name = self.unique_name(base)
+            copy.sheet, copy.manual, copy.laid_out = NO_SHEET, False, False
+            copy.shape, copy.profile = placed.shape, placed.profile
+            copy.cut_face.face = placed.cut_face.face
+            self.parts.insert(at, copy)
+            at += 1
+            self.modified = True
+
+    def nest_gap(self, settings: Optional[NestSettings] = None) -> float:
+        """The gap of a nest: what was asked for, else room for the cutter
+        and its lead.  Never less than the cutter, which has to go through
+        it; between straight cuts that is all there need be."""
+        settings = settings or self.nest
+        width = self.tool().diameter
+        if settings.gap.strip():
+            return max(width, _number(settings.gap, self.scope(), width))
+        if settings.mode == STRAIGHT_CUTS:
+            return width
+        return max(self.gap(), width + self.leads())
+
+    def nest_item(self, placed: PlacedPart, turns: str) -> nesting.Item:
+        """A part as the nest sees it."""
+        profile = placed.profile
+        off = min(0.25, max(0.02, math.hypot(profile.width,
+                                             profile.height) / 800.0))
+        rings, curved = [], False
+        for loop in [profile.outer] + profile.holes:
+            points, bent = sheetlib.loop_points(loop.wire, placed.mirror,
+                                                off)
+            curved = curved or bent
+            # a hole cut round the outside of its line leaves no room in it
+            if loop.outer or placed.side_for(
+                    loop.key, loop.default_side) == INSIDE:
+                rings.append(points)
+        step = NEST_TURNS.get(placed.turns or turns, 0.0)
+        many = int(round(360.0 / step)) if step else 1
+        return nesting.Item(
+            key=placed.id, rings=rings, slack=off if curved else 0.0,
+            turns=sorted((placed.rotation + k * step) % 360.0
+                         for k in range(many)),
+            shape=tuple(tuple((round(x, 4), round(y, 4)) for x, y in ring)
+                        for ring in rings))
+
+    def nest_job(self, settings: Optional[NestSettings] = None) -> NestJob:
+        """Everything the nest needs, so it can be worked out on a thread of
+        its own with ``job.search.run``.  The parts must have been built."""
+        settings = settings or self.nest
+        scope = self.scope()
+        straight = settings.mode == STRAIGHT_CUTS
+        job = NestJob(gap=self.nest_gap(settings), straight=straight)
+        margin = max(0.0, _number(self.margin, scope, 15.0))
+        job.origin = margin + self.tool().radius
+        own = self.own_size()
+        for width, height, count, size in [
+                (own[0], own[1], settings.count, None)] + [
+                (_number(w, scope, 0.0), _number(h, scope, 0.0), c, True)
+                for w, h, c in settings.sizes]:
+            many = int(_number(count, scope, 0.0)) if count.strip() else None
+            inner = (width - 2.0 * job.origin, height - 2.0 * job.origin)
+            if min(inner) <= 0 or (many is not None and many <= 0):
+                continue
+            job.stocks.append(nesting.Stock(inner[0], inner[1], many))
+            job.sizes.append((width, height) if size else None)
+        if not job.stocks:
+            raise ValueError("there is no sheet to lay the parts on")
+
+        parts = [p for p in self.active() if p.profile is not None
+                 and p.profile.outer is not None]
+        if not parts:
+            raise ValueError("there is no part to lay out")
+        kept, opened = [], []
+        if settings.keep_manual and not straight:
+            by_hand = [p for p in parts if p.manual and p.laid_out
+                       and 0 <= p.sheet < len(self.sheets)]
+            for old in sorted({p.sheet for p in by_hand}):
+                size = self.sheets[old].size
+                stock = next((i for i, s in enumerate(job.sizes)
+                              if s == size), None)
+                if stock is None:       # a size no longer in the list
+                    width, height = size or own
+                    stock = len(job.stocks)
+                    job.stocks.append(nesting.Stock(
+                        width - 2.0 * job.origin, height - 2.0 * job.origin,
+                        opened.count(stock) + 1))
+                    job.sizes.append(size)
+                kept.extend(nesting.Placed(
+                    p.id, len(opened), p.position[0] - job.origin,
+                    p.position[1] - job.origin, p.rotation)
+                    for p in by_hand if p.sheet == old)
+                opened.append(stock)
+        items = [self.nest_item(p, settings.turns) for p in parts]
+        job.search = (nesting.StraightCuts(items, job.stocks, job.gap)
+                      if straight else nesting.TrueShape(
+                          items, job.stocks, job.gap, kept=kept,
+                          opened=opened))
+        return job
+
+    def apply_nest(self, job: NestJob, layout: nesting.Layout) -> None:
+        """Lay the parts out as a nest found."""
+        def moved(box):
+            return tuple(float(v) + job.origin for v in box)
+
+        self.sheets = [UsedSheet(size=job.sizes[s]) for s in layout.sheets]
+        for index, cuts in enumerate(layout.cuts):
+            self.sheets[index].cuts = [moved(c) for c in cuts]
+        if layout.offcut is not None:
+            self.sheets[layout.offcut[0]].offcut = moved(layout.offcut[1:])
+        self.sheets = self.sheets or [UsedSheet()]
+        for p in getattr(job.search, "kept", ()):
+            self.part(p[0].key).sheet = p[0].sheet
+        for p in layout.placed:
+            placed = self.part(p.key)
+            if placed is None:
+                continue
+            placed.sheet = p.sheet
+            placed.position = [p.x + job.origin, p.y + job.origin]
+            placed.rotation = p.turn
+            placed.laid_out, placed.manual = True, False
+        for key in layout.left_out:
+            placed = self.part(key)
+            if placed is not None:
+                placed.sheet, placed.manual = NO_SHEET, False
+        # suppressed, or with nothing to cut: it was in no nest
+        for placed in self.parts:
+            if placed.sheet >= len(self.sheets):
+                placed.sheet = NO_SHEET
+        self.current = min(self.current, len(self.sheets) - 1)
+        if job.straight:
+            items = {item.key: item for item in job.search.items}
+            for index, sheet in enumerate(self.sheets):
+                if sheet.cuts:
+                    sheet.saw_signature = self._saw_signature(index, items)
+                    if not sheet.saw_signature:
+                        self._disturbed(index)
+        self.modified = True
+
+    def run_nest(self, seconds: Optional[float] = None, progress=None,
+                 cancelled=None, tries: Optional[int] = None
+                 ) -> nesting.Layout:
+        """Nest the parts as ``self.nest`` asks, start to finish."""
+        job = self.nest_job()
+        layout = job.search.run(
+            self.nest.seconds if seconds is None else seconds,
+            progress, cancelled, tries)
+        self.apply_nest(job, layout)
+        return layout
+
+    def used_share(self, index: Optional[int] = None) -> float:
+        """How much of a sheet the parts on it take, from nought to one;
+        with no index, of all of them together."""
+        own = self.own_size()
+        which = range(len(self.sheets)) if index is None else (index,)
+        area = sum(w * h for w, h in (self.sheets[i].size or own
+                                      for i in which))
+        used = sum(p.profile.outer.area - sum(h.area
+                                              for h in p.profile.holes)
+                   for i in which for p in self.on_sheet(i)
+                   if p.profile is not None and p.profile.outer is not None)
+        return used / area if area else 0.0
 
     # -------------------------------------------------------------- preview
 
@@ -612,7 +1007,7 @@ class CamDocument:
     def part_wires(self) -> List[Tuple[int, Any]]:
         """Every part outline where it lies, for drawing under the toolpath."""
         out: List[Tuple[int, Any]] = []
-        for placed in self.active():
+        for placed in self.on_sheet():
             if placed.profile is None:
                 continue
             for loop in placed.profile.loops:
@@ -637,21 +1032,21 @@ class CamDocument:
         """What the properties panel should show instead of mass and volume."""
         stock, tool = self.stock(), self.tool()
         report = self.last_report
-        used = 0.0
-        for placed in self.active():
-            if placed.profile is not None:
-                used += placed.profile.width * placed.profile.height
-        area = stock.width * stock.height
-        return [
+        many = len(self.sheets) > 1
+        return ([("Sheets", "%d of %d" % (self.current + 1,
+                                          len(self.sheets)))]
+                if many else []) + [
             ("Sheet", "%.0f x %.0f mm" % (stock.width, stock.height)),
             ("Thickness", "%.2f mm" % stock.thickness),
             ("Clamp margin", "%.1f mm" % stock.margin),
             ("Tool", tool.label()),
             ("Lead in / out", "%.2f mm" % self.leads()),
-            ("Parts", str(len(self.active()))),
+            ("Parts", str(len(self.on_sheet()))),
             ("Cuts", str(len(report.toolpath.cuts))),
-            ("Sheet used", "%.1f %%" % (100.0 * used / area) if area else "-"),
-        ]
+            ("Sheet used", "%.1f %%" % (100.0 * self.used_share(
+                self.current))),
+        ] + ([("All sheets used", "%.1f %%" % (100.0 * self.used_share()))]
+             if many else [])
 
     # ---------------------------------------------------------------- export
 
@@ -675,7 +1070,72 @@ class CamDocument:
                 "%d cut(s) could not be generated, so this nest is "
                 "incomplete:\n\n  %s"
                 % (len(report.errors), "\n  ".join(report.errors[:6])))
-        return dxf.toolpath_to_dxf(report, path)
+        self._check_saw_layout(self.current)
+        saw = self.sheets[self.current].cuts if (
+            self.nest.mode == STRAIGHT_CUTS and not report.errors) else ()
+        return dxf.toolpath_to_dxf(report, path, saw)
+
+    def all_toolpaths(self) -> List[ToolpathReport]:
+        """The cuts of every sheet, in turn."""
+        looked_at, out = self.current, []
+        try:
+            for index in range(len(self.sheets)):
+                self.current = index
+                # show_sheet can change current without rebuilding the
+                # cached report. Generate each sheet from its own parts.
+                out.append(self.sheet_toolpath())
+        finally:
+            self.current = looked_at
+        return out
+
+    def sheet_file(self, path: str, index: int) -> str:
+        """Where a sheet is written: numbered, when there are several."""
+        if len(self.sheets) < 2:
+            return path
+        stem, end = os.path.splitext(path)
+        return "%s-%d%s" % (stem, index + 1, end)
+
+    def already_there(self, path: str) -> List[str]:
+        """The files that writing every sheet would write over."""
+        existing = [self.sheet_file(path, i) for i in range(len(self.sheets))]
+        existing = [f for f in existing if os.path.exists(f)]
+        if existing and len(self.sheets) > 1:
+            self._check_skipped(path, self.all_toolpaths())
+        return existing
+
+    def _check_skipped(self, path, reports):
+        """Refuse a mixed batch of old and new sheet files before writing."""
+        if len(reports) > 1:
+            for index, report in enumerate(reports):
+                target = self.sheet_file(path, index)
+                if not report.cuts and os.path.exists(target):
+                    raise FileFormatError(
+                        "Sheet %d has no cuts. The old file %s would remain. "
+                        "Choose a new name for this export." % (index + 1, target))
+
+    def export_all(self, kind: str, path: str, force: bool = False
+                   ) -> List[str]:
+        """Every sheet to a file of its own, "dxf" or "gcode".  Nothing is
+        written unless all of them can be."""
+        reports = self.all_toolpaths()
+        self._check_skipped(path, reports)
+        wrong = ["sheet %d: %s" % (i + 1, e) for i, r in enumerate(reports)
+                 for e in r.errors]
+        if wrong and not force and len(reports) > 1:
+            raise FileFormatError(
+                "%d cut(s) could not be generated, so this nest is "
+                "incomplete:\n\n  %s" % (len(wrong), "\n  ".join(wrong[:6])))
+        looked_at, held, out = self.current, self.last_report.toolpath, []
+        write = self.export_dxf if kind == "dxf" else self.export_gcode
+        try:
+            for index, report in enumerate(reports):
+                if not report.cuts and len(reports) > 1:
+                    continue
+                self.current, self.last_report.toolpath = index, report
+                out.append(write(self.sheet_file(path, index), force))
+        finally:
+            self.current, self.last_report.toolpath = looked_at, held
+        return out
 
     # ------------------------------------------------------------ edit stack
 
@@ -727,6 +1187,10 @@ class CamDocument:
                      "plunge": self.tool_plunge,
                      "lead_length": self.lead_length,
                      **({"process": self.process} if self.process else {})},
+            **({"sheets": [s.to_dict() for s in self.sheets]}
+               if [s.to_dict() for s in self.sheets] != [{}] else {}),
+            **({"nest": self.nest.to_dict()}
+               if self.nest != NestSettings() else {}),
             "parts": [p.to_dict() for p in self.parts],
             "material": self.material,
             # the plain reference list, so anything that only wants to know
@@ -755,6 +1219,12 @@ class CamDocument:
         self.tool_plunge = bool(tool.get("plunge", True))
         self.lead_length = str(tool.get("lead_length", "0"))
         self.process = str(tool.get("process", ""))
+
+        self.sheets = [UsedSheet.from_dict(s)
+                       for s in data.get("sheets", [])] or [UsedSheet()]
+        # which one is looked at is no part of the file, and Undo keeps it
+        self.current = min(self.current, len(self.sheets) - 1)
+        self.nest = NestSettings.from_dict(data.get("nest", {}))
 
         self.parts = [PlacedPart.from_dict(p) for p in data.get("parts", [])]
         for placed in self.parts:

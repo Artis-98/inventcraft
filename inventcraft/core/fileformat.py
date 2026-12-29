@@ -387,7 +387,15 @@ def version_for(doc_type: str, geometry: Dict[str, Any]) -> int:
     both unread: the body would lie at the origin, with every solid.  Extend
     Surface and Ruled Surface treat every edge picked, where the step says
     ``whole`` (surfacefeatures.py): a build from before that leaves some of
-    the edges as they were.  Neither would say a word."""
+    the edges as they were.  Neither would say a word.
+
+    An older CAM reader would cut every part on one sheet, including
+    unplaced parts. Ordinary jobs without nesting data stay compatible."""
+    if doc_type == CAM and (
+            "sheets" in geometry or "nest" in geometry or
+            any(p.get("sheet") or p.get("turns")
+                for p in geometry.get("parts", []))):
+        return NEEDS_NEWER
     if doc_type == PART:
         for feature in geometry.get("features") or ():
             if feature.get("type") == "derive" and (
@@ -409,11 +417,12 @@ def _validate(manifest: Manifest, path: str) -> None:
             % (name, manifest.format or "(missing)"))
     if manifest.version <= 0:
         raise FileFormatError("%s has no schema version in its manifest" % name)
-    if manifest.version > NEEDS_NEWER:
+    supported = NEEDS_NEWER if manifest.type in (PART, CAM) else SCHEMA_VERSION
+    if manifest.version > supported:
         raise UnsupportedVersionError(
             "%s was written by a newer version of InventCraft (file schema "
             "%d, this build reads up to %d). Update InventCraft to open it."
-            % (name, manifest.version, NEEDS_NEWER))
+            % (name, manifest.version, supported))
     if manifest.type not in DOCUMENT_TYPES:
         raise FileFormatError("%s declares an unknown document type %r"
                               % (name, manifest.type))
