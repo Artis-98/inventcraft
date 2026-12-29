@@ -1764,6 +1764,7 @@ class Document:
             if i >= limit:
                 continue
             if feature.suppressed or self._suppressed_by_rule(feature, ctx):
+                ctx.suppressed_ids.add(feature.id)
                 chain = _fingerprint(chain, "suppressed", feature.id)
                 continue
             if reuse:

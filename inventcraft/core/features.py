@@ -132,6 +132,8 @@ class BuildContext:
         # work points by name (GitHub #59), and the origin's centre
         self.points: Dict[str, Tuple[float, float, float]] = {
             "O": (0.0, 0.0, 0.0)}
+        # Sources skipped explicitly or by a parameter rule this rebuild.
+        self.suppressed_ids = set()
         # feature id -> (tool solid, operation) for pattern/mirror replay
         self.tools: Dict[int, Tuple[TopoDS_Shape, str]] = {}
         # feature id -> ("fillet" or "chamfer", size, edges it worked on),
@@ -5469,6 +5471,10 @@ class PatternFeature(Feature):
         return list(self.parents) if self.of == "features" else []
 
     def build(self, ctx: BuildContext) -> None:
+        if (self.of == "features" and self.parents
+                and ctx.suppressed_ids.issuperset(self.parents)):
+            raise FeatureError("%s: the pattern source is suppressed. "
+                               "Unsuppress it to build the pattern." % self.name)
         ctx.require_shape(self.name)
         if self.of == "bodies":
             self._pattern_bodies(ctx)

@@ -53,6 +53,23 @@ def pattern(**fields):
     return doc, made
 
 
+for rule in (False, True):
+    doc = Document()
+    pin(doc, -20)
+    source = pin(doc)
+    made = PatternFeature(parents=[source.id], count2="1")
+    doc.add_feature(made)
+    if rule:
+        source.suppress_if = "1"
+    else:
+        source.suppressed = True
+    doc.rebuild()
+    check("explain suppressed pattern source, rule=%s" % rule,
+          "suppressed" in made.error and "select" not in made.error, made.error)
+    source.suppressed, source.suppress_if = False, ""
+    doc.rebuild()
+    check("source restored, pattern works", not made.error, made.error)
+
 print("rectangular")
 doc, made = pattern(count1="5", spacing1="10")
 check("one way without it", spots(doc) == [0, 10, 20, 30, 40], spots(doc))
