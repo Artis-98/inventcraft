@@ -2150,7 +2150,6 @@ def notch_tool(n: Dict[str, Any]):
     length, in the notched member's coordinates."""
     from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeFace,
                                     BRepBuilderAPI_Transform)
-    from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
     from OCP.BRepTools import BRepTools
     from OCP.GeomAbs import GeomAbs_Arc
     from OCP.gp import gp_Trsf
@@ -2159,11 +2158,8 @@ def notch_tool(n: Dict[str, Any]):
     outer = BRepTools.OuterWire_s(face)
     gap = float(n.get("gap", 0.0))
     if gap > 1e-9:
-        grow = BRepOffsetAPI_MakeOffset(outer, GeomAbs_Arc)
-        grow.Perform(gap)
-        from OCP.TopAbs import TopAbs_WIRE
         from OCP.TopoDS import TopoDS
-        outer = TopoDS.Wire_s(kernel.explore(grow.Shape(), TopAbs_WIRE)[0])
+        outer = TopoDS.Wire_s(kernel.flat_offset(outer, gap, GeomAbs_Arc)[0])
     filled = BRepBuilderAPI_MakeFace(outer, True).Face()
     z0, z1 = float(n["z0"]), float(n["z1"])
     solid = kernel.extrude(kernel.translate(filled, (0.0, 0.0, z0)),

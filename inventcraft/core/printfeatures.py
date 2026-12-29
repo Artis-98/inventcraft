@@ -59,22 +59,16 @@ def _offset(face, distance: float, round_corners: bool = False):
     its corner radius."""
     from OCP.BRep import BRep_Tool
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
-    from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
     from OCP.GeomAbs import GeomAbs_Arc, GeomAbs_Intersection
-    from OCP.TopAbs import TopAbs_WIRE
     from OCP.TopoDS import TopoDS
     if abs(distance) < 1e-9:
         return face
-    maker = BRepOffsetAPI_MakeOffset(
-        TopoDS.Face_s(face),
-        GeomAbs_Arc if round_corners else GeomAbs_Intersection)
     try:
-        maker.Perform(float(distance))
+        wires = kernel.flat_offset(
+            face, distance,
+            GeomAbs_Arc if round_corners else GeomAbs_Intersection)
     except Exception:  # noqa: BLE001
         return None
-    if not maker.IsDone():
-        return None
-    wires = list(kernel.explore(maker.Shape(), TopAbs_WIRE))
     if not wires:
         return None
     surface = BRep_Tool.Surface_s(TopoDS.Face_s(face))
