@@ -210,7 +210,8 @@ DESCRIPTIONS = {
                   "the other way, material taken away that way; both leans "
                   "away from the plane on each side of it, angle2 the far "
                   "side's own.",
-    "mirror": "Features or the whole body mirrored about a plane.",
+    "mirror": "Features (parents) or, without parents, the whole body "
+              "mirrored about a plane and joined to itself.",
 }
 
 NOTES = {
@@ -658,6 +659,9 @@ def to_ir(document, feature_ids: Optional[List[int]] = None,
         for name, kind in kinds(f.type_name).items():
             if name not in d:
                 continue
+            if f.type_name == "mirror" and name == "parents" \
+                    and d.get("scope") == "body":
+                continue        # left from before; named, they would count
             value = d[name]
             if kind != "sketch" and name in dflt and dflt[name] == value:
                 continue

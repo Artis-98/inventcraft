@@ -104,6 +104,32 @@ out = build(DOC2, imported(mesh_of(DOC, "csk.stl")), {"op": "convert_mesh"})
 check("a countersunk hole: seen, and why it stays", "round edge" in said(out)
       and "chamfered" in said(out), out)
 
+print("a hole mirrored")
+POINT = {"op": "sketch", "id": "p", "plane": "XY",
+         "entities": [{"point": [-20, 15]}]}
+HOLE = {"op": "hole", "name": "K", "sketch": "$p", "diameter": 5,
+        "through": True}
+MIRROR = {"op": "mirror", "name": "Other side", "parents": ["K"],
+          "plane": "XZ"}
+DOC, out = plate(POINT, HOLE)
+one = 40000 - out["after"]["volume"]
+out = build(DOC, MIRROR)
+check("is there twice, and the first is not filled",
+      abs(40000 - out["after"]["volume"] - 2 * one) < 0.01, out)
+DOC, _out = plate(POINT, HOLE)
+out = build(DOC, dict(MIRROR, scope="body"))
+check("the whole body when asked, with a word about parents",
+      abs(out["after"]["volume"] - 40000) < 0.01
+      and "does not read parents" in str(out.get("warnings")), out)
+host.workspace.get(DOC).document.features[-1].parents = [4]
+ops = call("read_ir", doc=DOC)["ops"]
+check("read back, it stays the whole body",
+      "parents" not in ops[-1], ops[-1])
+DOC, _out = plate(POINT, HOLE)
+out = build(DOC, {"op": "mirror", "plane": "XZ"})
+check("without parents it is the whole body, as before",
+      out.get("ok") and abs(out["after"]["volume"] - 40000) < 0.01, out)
+
 print("ok" if not FAILS else "FAILED: %s" % FAILS)
 sys.stdout.flush()
 os._exit(1 if FAILS else 0)

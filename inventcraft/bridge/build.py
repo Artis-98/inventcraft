@@ -585,6 +585,16 @@ class Build:
             if kind is None or key == "sketch_id":
                 continue
             data[key] = self.convert(type_name, key, kind, value, sid, data)
+        if type_name == "mirror" and spec.get("parents"):
+            if "scope" not in spec:
+                # the whole body mirrored and joined fills the very hole
+                # that was to be copied
+                data["scope"] = "features"
+            elif data["scope"] == "body":
+                self.warnings.append(
+                    "%s: scope \"body\" mirrors the whole solid and does not "
+                    "read parents; scope \"features\" copies those"
+                    % (data.get("name") or "mirror"))
         if "profiles" in kinds and "profiles" not in spec and sid and (
                 "sketch" in spec or "sketch_id" in spec):
             # an open line has no region, and makes a surface
