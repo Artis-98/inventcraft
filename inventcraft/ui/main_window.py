@@ -7529,7 +7529,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 held += len(self.document.curve_features())
             if held < wanted:
                 QtWidgets.QMessageBox.information(
-                    self, cls.type_name.title(),
+                    self, cls.name,
                     "This feature needs %s. Create %s first."
                     % ("two sketches" if wanted == 2 else "a sketch profile",
                        "them" if wanted == 2 else "one"))
@@ -7540,7 +7540,7 @@ class MainWindow(QtWidgets.QMainWindow):
                    ConvertMeshFeature) \
                 and self.document.shape is None:
             QtWidgets.QMessageBox.information(
-                self, cls.type_name.title(),
+                self, cls.name,
                 "There is no body yet. Create one first.")
             return
 
