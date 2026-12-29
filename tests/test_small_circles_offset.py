@@ -52,11 +52,8 @@ def cases():
                      + ring(r + t / 2, r - t / 2))):
                 out["thin %s %s" % (side, tag)] = (
                     ["thin", r, plane, side, False], want)
-                # off the flat plane the wall round a hole is lost at any
-                # size, an older fault: there only the coming back counts
                 out["thin %s plate %s" % (side, tag)] = (
-                    ["thin", r, plane, side, True],
-                    holed if plane == "flat" or side == "other" else None)
+                    ["thin", r, plane, side, True], holed)
             out["fit pad " + tag] = (["fit", r, plane, "0.1", False],
                                      10 * PI * (r - 0.1) ** 2)
             out["fit pad larger " + tag] = (["fit", r, plane, "-0.1", False],

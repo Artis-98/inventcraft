@@ -1753,6 +1753,25 @@ def _circle_resized(wire: TopoDS_Shape, by: float) -> List[TopoDS_Shape]:
         made.Oriented(edge.Orientation()))).Wire()]
 
 
+def _bare_wire(wire: TopoDS_Shape) -> TopoDS_Shape:
+    """A wire of new edges on the same curves.  Those the kernel's offset
+    makes keep where they lay on a plane of its own, and a cut that goes by
+    that passes a whole circle by; the wire itself when it will not join."""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    maker = BRepBuilderAPI_MakeWire()
+    for edge in _ordered_edges(wire):
+        curve = BRepAdaptor_Curve(TopoDS.Edge_s(edge))
+        made = BRepBuilderAPI_MakeEdge(
+            curve.Curve().Curve().Transformed(curve.Trsf()),
+            curve.FirstParameter(), curve.LastParameter())
+        if not made.IsDone():
+            return wire
+        maker.Add(TopoDS.Edge_s(made.Edge().Oriented(edge.Orientation())))
+    if not maker.IsDone() or maker.Wire().Closed() != wire.Closed():
+        return wire
+    return maker.Wire()
+
+
 def flat_offset(shape: TopoDS_Shape, distance: float, join
                 ) -> Optional[List[TopoDS_Shape]]:
     """The loops of a flat face grown (distance > 0) or shrunk, holes and
@@ -1762,11 +1781,17 @@ def flat_offset(shape: TopoDS_Shape, distance: float, join
     their radius, since the kernel does not survive them."""
     from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
 
-    def loops_of(what) -> Optional[List[TopoDS_Shape]]:
-        maker = BRepOffsetAPI_MakeOffset(what, join)
-        maker.Perform(float(distance))
-        return list(explore(maker.Shape(), TopAbs_WIRE)) \
-            if maker.IsDone() else None
+    def loops_of(what, by=None) -> Optional[List[TopoDS_Shape]]:
+        from OCP.GeomAbs import GeomAbs_Arc
+        # with sharp corners it gives up on some outlines, and that is not
+        # the same as nothing being left of them: round corners tell
+        for corners in (join, GeomAbs_Arc):
+            maker = BRepOffsetAPI_MakeOffset(what, corners)
+            maker.Perform(float(distance if by is None else by))
+            if maker.IsDone():
+                return [_bare_wire(w)
+                        for w in explore(maker.Shape(), TopAbs_WIRE)]
+        return None
 
     if shape.ShapeType() == TopAbs_WIRE:
         if _small_circle(shape):
@@ -1776,39 +1801,68 @@ def flat_offset(shape: TopoDS_Shape, distance: float, join
 
     face = TopoDS.Face_s(shape)
     outer, *holes = _face_loops(face)
+
+    def alone(wire, by: float) -> List[TopoDS_Shape]:
+        if _small_circle(wire):
+            return _circle_resized(wire, by)
+
+        def size(one) -> float:
+            return abs(face_area(BRepBuilderAPI_MakeFace(
+                TopoDS.Wire_s(one), True).Face()))
+        for way in (wire, wire.Reversed()):
+            # the way a hole runs, it is the room about it that grows
+            made = loops_of(BRepBuilderAPI_MakeFace(
+                TopoDS.Wire_s(way), True).Face(), by) or []
+            if made and (size(made[0]) > size(wire)) == (by > 0):
+                return made
+        return []
+
     if distance > 0:
         # the outline grows and the holes close: they never meet
         small = [w for w in holes if _small_circle(w)]
-        if not small:
-            return loops_of(face)
-        from OCP.BRepTools import BRepTools_ReShape
-        without = BRepTools_ReShape()
-        for wire in small:
-            without.Remove(wire)
-        loops = loops_of(TopoDS.Face_s(without.Apply(face)))
+        rest = face
+        if small:
+            from OCP.BRepTools import BRepTools_ReShape
+            without = BRepTools_ReShape()
+            for wire in small:
+                without.Remove(wire)
+            rest = TopoDS.Face_s(without.Apply(face))
+        loops = loops_of(rest)
         if loops is not None:
             for wire in small:
                 loops += _circle_resized(wire, -distance)
-        return loops
-    if not _small_circle(outer):
+            return loops
+        # a hole with corners is refused beside its outline, and is made
+        # well enough on its own
+        loops = alone(outer, distance)
+        for wire in holes if loops else ():
+            loops += alone(wire, -distance)
+        return loops or None
+    if not holes and not _small_circle(outer):
         return loops_of(face)
-    # the outline closes and the holes in it grow, maybe out through it
-    left = _circle_resized(outer, distance)
+    # the outline closes and the holes in it grow, maybe out through it:
+    # each on its own, for together the kernel loses or misplaces some
+    left = alone(outer, distance)
     if not left or not holes:
         return left
     rest = BRepBuilderAPI_MakeFace(TopoDS.Wire_s(left[0]), True).Face()
     for wire in holes:
-        grown = flat_offset(BRepBuilderAPI_MakeFace(
-            TopoDS.Wire_s(wire), True).Face(), -distance, join)
+        grown = alone(wire, -distance)
         if not grown:
-            return None
+            # None would say that nothing is left of it
+            raise KernelError("a hole in the region cannot be made that "
+                              "much larger")
         maker = BRepAlgoAPI_Cut(rest, BRepBuilderAPI_MakeFace(
             TopoDS.Wire_s(grown[0]), True).Face())
         maker.Build()
-        pieces = explore(maker.Shape(), TopAbs_FACE) if maker.IsDone() else []
+        pieces = [f for f in explore(maker.Shape(), TopAbs_FACE)
+                  if abs(face_area(f)) > 1e-9] if maker.IsDone() else []
         if not pieces:
             return []
-        rest = max(pieces, key=lambda f: abs(face_area(f)))
+        if len(pieces) > 1:
+            raise KernelError("the region comes apart when it is made that "
+                              "much smaller")
+        rest = pieces[0]
     return _face_loops(rest)
 
 
@@ -1857,6 +1911,11 @@ def thin_region(face: TopoDS_Shape, thickness: float,
     faces = list(explore(cut.Shape(), TopAbs_FACE))
     if not faces:
         raise KernelError("the wall is thicker than the region")
+    whole = abs(face_area(outer))
+    if abs(whole - abs(face_area(inner))
+           - sum(abs(face_area(f)) for f in faces)) > 1e-3 * whole:
+        raise KernelError("the wall does not come out right all the way "
+                          "round")
     return faces[0] if len(faces) == 1 else compound(faces)
 
 
