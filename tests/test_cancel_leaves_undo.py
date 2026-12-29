@@ -23,7 +23,7 @@ from inventcraft.core.assembly import AssemblyDocument                   # noqa:
 from inventcraft.core.constraints3d import MATE                          # noqa: E402
 from inventcraft.core.document import Document                           # noqa: E402
 from inventcraft.core.features import (                                  # noqa: E402
-    ExtrudeFeature, FilletFeature, HoleFeature, ImportFeature,
+    ExtrudeFeature, FilletFeature, HoleFeature, ImportFeature, MirrorFeature,
     PrimitiveFeature, ShellFeature, SketchFeature, WorkPlaneFeature)
 from inventcraft.core import kernel, unsaved                               # noqa: E402
 from inventcraft.core.sketch import STANDARD_PLANES, Sketch              # noqa: E402
@@ -339,6 +339,14 @@ win._active_dialog.cancel()
 settle()
 wrong = differs(was, stand(doc))
 check("and leaves nothing either", not wrong, wrong)
+win.new_feature(ShellFeature)
+settle()
+win.new_feature(MirrorFeature)
+settle()
+win._active_dialog.commit()
+settle()
+check("OK on it makes it", [f.type_name for f in doc.features][-1] == "mirror"
+      and doc.last_report.ok, [f.type_name for f in doc.features])
 
 print("the mark for something to save")
 doc = fresh()
