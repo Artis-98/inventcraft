@@ -21,11 +21,13 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from OCP.BRepAdaptor import BRepAdaptor_Curve
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
-from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace
+from OCP.BRepBuilderAPI import (
+    BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire,
+)
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
 from OCP.BRepTools import BRepTools_WireExplorer
-from OCP.GeomAbs import GeomAbs_JoinType
-from OCP.TopAbs import TopAbs_REVERSED, TopAbs_WIRE
+from OCP.GeomAbs import GeomAbs_CurveType, GeomAbs_JoinType
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_REVERSED, TopAbs_WIRE
 from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Shape, TopoDS_Wire
 from OCP.gp import gp_Pnt
 
@@ -253,6 +255,17 @@ def offset_wire(wire: TopoDS_Wire, distance: float, outward: bool
     if distance <= 1e-9:
         return wire, ""
 
+    circle = _full_circle(wire)
+    if circle is not None:
+        # by its radius: the kernel's offset of one of a millimetre radius
+        # or less does not fail, it takes the whole program down
+        grown = _circle_offset(circle, distance if outward else -distance)
+        if grown is None:
+            return None, _no_room(distance, outward)
+        if _area(grown) < COLLAPSE_AREA:
+            return None, _closes_up(distance)
+        return grown, ""
+
     original = _area(wire)
     best: Optional[Tuple[float, TopoDS_Wire, float]] = None
 
@@ -282,14 +295,51 @@ def offset_wire(wire: TopoDS_Wire, distance: float, outward: bool
             best = (value, candidate, area)
 
     if best is None:
-        return (None,
-                "the tool does not fit - offsetting %s by %.3g mm leaves "
-                "nothing to cut" % ("outward" if outward else "inward",
-                                    distance))
+        return None, _no_room(distance, outward)
     if best[2] < COLLAPSE_AREA:
-        return (None, "this opening closes up completely at %.3g mm offset"
-                      % distance)
+        return None, _closes_up(distance)
     return (best[1], "")
+
+
+def _no_room(distance: float, outward: bool) -> str:
+    return ("the tool does not fit - offsetting %s by %.3g mm leaves "
+            "nothing to cut" % ("outward" if outward else "inward", distance))
+
+
+def _closes_up(distance: float) -> str:
+    return "this opening closes up completely at %.3g mm offset" % distance
+
+
+def _full_circle(wire: TopoDS_Wire) -> Optional[TopoDS_Edge]:
+    """The edge of a wire that is one whole circle, or None."""
+    edges = kernel.explore(wire, TopAbs_EDGE)
+    if len(edges) != 1:
+        return None
+    edge = TopoDS.Edge_s(edges[0])
+    try:
+        curve = BRepAdaptor_Curve(edge)
+        turn = abs(curve.LastParameter() - curve.FirstParameter())
+        if curve.GetType() == GeomAbs_CurveType.GeomAbs_Circle \
+                and abs(turn - 2.0 * math.pi) < 1e-6:
+            return edge
+    except Exception:
+        pass
+    return None
+
+
+def _circle_offset(edge: TopoDS_Edge, by: float) -> Optional[TopoDS_Wire]:
+    """The circle with ``by`` more radius, begun at the same angle and run
+    the same way round; None when no radius is left."""
+    curve = BRepAdaptor_Curve(edge)
+    circle = curve.Circle()
+    radius = circle.Radius() + by
+    if radius < 1e-7:
+        return None
+    circle.SetRadius(radius)
+    made = BRepBuilderAPI_MakeEdge(circle, curve.FirstParameter(),
+                                   curve.LastParameter()).Edge()
+    return BRepBuilderAPI_MakeWire(TopoDS.Edge_s(
+        made.Oriented(edge.Orientation()))).Wire()
 
 
 def lead_edges(wire: TopoDS_Wire, length: float
