@@ -50,7 +50,11 @@ def sheet_errors(doc: CamDocument):
 def may_write(host, doc: CamDocument, path: str, title: str) -> bool:
     """Asks before numbered files are written over: the file dialog only
     asked about the name that was typed."""
-    there = doc.already_there(path) if len(doc.sheets) > 1 else []
+    try:
+        there = doc.already_there(path) if len(doc.sheets) > 1 else []
+    except fileformat.FileFormatError as exc:
+        QtWidgets.QMessageBox.warning(host, title, str(exc))
+        return False
     return not there or QtWidgets.QMessageBox.question(
         host, title, "There already are:\n\n  %s\n\nReplace them?"
         % "\n  ".join(there)) == QtWidgets.QMessageBox.Yes

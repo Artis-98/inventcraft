@@ -13,7 +13,7 @@ import harness  # noqa: E402,F401
 
 import numpy as np                                                # noqa: E402
 
-from inventcraft.core import nesting, sheet, toolpath             # noqa: E402
+from inventcraft.core import fileformat, nesting, sheet, toolpath             # noqa: E402
 from inventcraft.core.cam import (                                # noqa: E402
     NO_SHEET, STRAIGHT_CUTS, CamDocument)
 from inventcraft.core.document import Document                    # noqa: E402
@@ -295,6 +295,32 @@ check("each sheet is written to its own file", len(files) == 2
       and all(os.path.isfile(f) for f in files)
       and files[0].endswith("out-1.dxf"), files)
 check("and the one looked at has not changed", cam.current == at)
+for kind, ext in (("dxf", ".dxf"), ("gcode", ".nc")):
+    target = os.path.join(WORK, "job" + ext)
+    pair = cam.export_all(kind, target)
+    check("replace both " + kind, len(pair) == 2 and
+          cam.export_all(kind, target) == pair)
+    moved = cam.on_sheet(1)
+    for part in moved:
+        part.sheet = NO_SHEET
+    with open(pair[0], "ab") as stream:
+        stream.write(b"sentinel")
+    for action in (lambda: cam.already_there(target),
+                   lambda: cam.export_all(kind, target, force=True)):
+        try:
+            action()
+        except fileformat.FileFormatError as exc:
+            check("name stale " + kind, pair[1] in str(exc)
+                  and "new name" in str(exc))
+        else:
+            check("reject stale " + kind, False)
+    with open(pair[0], "rb") as stream:
+        check("no partial write " + kind, stream.read().endswith(b"sentinel"))
+    check("fresh " + kind, cam.export_all(kind, os.path.join(WORK, "fresh" + ext))
+          == [os.path.join(WORK, "fresh-1" + ext)])
+    for part in moved:
+        part.sheet = 1
+
 cam.move_part(cam.on_sheet(other)[0].id, (150, 150))
 check("moved by hand, its straight cuts no longer hold",
       not cam.sheets[other].cuts)

@@ -675,7 +675,10 @@ def cam_sheet(ws: Workspace, action: str, path: str,
         target = str(args.get("out", ""))
         if not os.path.isabs(target):
             raise BridgeError("BAD_VALUE", "out: an absolute path")
-        there = sheet.already_there(target)
+        try:
+            there = sheet.already_there(target)
+        except fileformat.FileFormatError as exc:
+            raise BridgeError("BAD_VALUE", str(exc)) from exc
         if there and not overwrite:
             raise BridgeError("WOULD_OVERWRITE", "%s is there already"
                               % ", ".join(there),

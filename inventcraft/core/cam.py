@@ -1023,15 +1023,28 @@ class CamDocument:
 
     def already_there(self, path: str) -> List[str]:
         """The files that writing every sheet would write over."""
-        return [f for f in (self.sheet_file(path, i)
-                            for i in range(len(self.sheets)))
-                if os.path.exists(f)]
+        existing = [self.sheet_file(path, i) for i in range(len(self.sheets))]
+        existing = [f for f in existing if os.path.exists(f)]
+        if existing and len(self.sheets) > 1:
+            self._check_skipped(path, self.all_toolpaths())
+        return existing
+
+    def _check_skipped(self, path, reports):
+        """Refuse a mixed batch of old and new sheet files before writing."""
+        if len(reports) > 1:
+            for index, report in enumerate(reports):
+                target = self.sheet_file(path, index)
+                if not report.cuts and os.path.exists(target):
+                    raise FileFormatError(
+                        "Sheet %d has no cuts. The old file %s would remain. "
+                        "Choose a new name for this export." % (index + 1, target))
 
     def export_all(self, kind: str, path: str, force: bool = False
                    ) -> List[str]:
         """Every sheet to a file of its own, "dxf" or "gcode".  Nothing is
         written unless all of them can be."""
         reports = self.all_toolpaths()
+        self._check_skipped(path, reports)
         wrong = ["sheet %d: %s" % (i + 1, e) for i, r in enumerate(reports)
                  for e in r.errors]
         if wrong and not force and len(reports) > 1:
