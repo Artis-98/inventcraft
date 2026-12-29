@@ -1,6 +1,9 @@
 {
 "name": "Português (Brasil)",
 "strings": {
+"Convert Mesh": "Converter malha",
+"Make the round holes and posts of an imported mesh truly round": "Torna realmente redondos os furos e pinos redondos de uma malha importada",
+"How far the corners of a hole or post may lie off their circle. What is not sure keeps its facets": "Quanto os cantos de um furo ou pino podem se afastar do seu círculo. O que não é certo mantém suas facetas",
 "%d object(s) of this file are not imported: they are made of other objects, and it has plain ones as well.": "%d objeto(s) deste arquivo não são importados: são feitos de outros objetos, e o arquivo também tem objetos simples.",
 "Click where it goes, as often as you like. Esc or a right click ends.": "Clique onde ele deve ficar, quantas vezes quiser. Esc ou um clique direito encerra.",
 "Placed. Click for one more; Esc or a right click ends.": "Colocado. Clique para mais um; Esc ou um clique direito encerra.",

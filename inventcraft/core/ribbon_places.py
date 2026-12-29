@@ -79,7 +79,7 @@ PANELS: Dict[str, Tuple[str, str, Tuple[str, ...]]] = {
             "rectangular-pattern", "circular-pattern", "mirror",)),
     "3d-model/convert": (
         "3D Model", "Convert", (
-            "convert-to-sheet-metal",)),
+            "convert-to-sheet-metal", "convert-mesh",)),
     "fabricate/prepare": (
         "Fabricate", "Prepare", (
             "print-check", "split-for-bed", "coupon", "teardrop",)),

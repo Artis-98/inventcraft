@@ -1,6 +1,9 @@
 {
 "name": "日本語",
 "strings": {
+"Convert Mesh": "メッシュを変換",
+"Make the round holes and posts of an imported mesh truly round": "読み込んだメッシュの丸穴と丸い突起を本当の円にします",
+"How far the corners of a hole or post may lie off their circle. What is not sure keeps its facets": "穴や突起の角が円からどれだけ外れてよいか。確かでないものは平らな面のまま残ります",
 "%d object(s) of this file are not imported: they are made of other objects, and it has plain ones as well.": "このファイルのオブジェクト %d 個は読み込まれません。ほかのオブジェクトから構成されており、ファイルには単純なオブジェクトも含まれているためです。",
 "Click where it goes, as often as you like. Esc or a right click ends.": "配置する場所をクリックします。何度でも配置できます。Esc または右クリックで終了します。",
 "Placed. Click for one more; Esc or a right click ends.": "配置しました。クリックするともう 1 つ配置します。Esc または右クリックで終了します。",

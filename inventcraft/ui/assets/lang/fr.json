@@ -1,6 +1,9 @@
 {
 "name": "Français",
 "strings": {
+"Convert Mesh": "Convertir le maillage",
+"Make the round holes and posts of an imported mesh truly round": "Rend vraiment ronds les trous et les tenons ronds d'un maillage importé",
+"How far the corners of a hole or post may lie off their circle. What is not sure keeps its facets": "De combien les coins d'un trou ou d'un tenon peuvent s'écarter de leur cercle. Ce qui n'est pas sûr garde ses facettes",
 "%d object(s) of this file are not imported: they are made of other objects, and it has plain ones as well.": "%d objet(s) de ce fichier ne sont pas importés : ils sont composés d'autres objets, et le fichier en contient aussi de simples.",
 "Click where it goes, as often as you like. Esc or a right click ends.": "Cliquez là où il doit aller, autant de fois que voulu. Échap ou un clic droit termine.",
 "Placed. Click for one more; Esc or a right click ends.": "Placé. Cliquez pour en placer un autre ; Échap ou un clic droit termine.",

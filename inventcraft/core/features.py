@@ -7210,3 +7210,7 @@ _facedraft = _sys.modules.get(__package__ + ".facedraft")
 if _facedraft is None or hasattr(_facedraft, "DRAFT_FEATURES"):
     from .facedraft import DRAFT_FEATURES  # noqa: E402
     FEATURE_TYPES.update({cls.type_name: cls for cls in DRAFT_FEATURES})
+_convert = _sys.modules.get(__package__ + ".meshconvert")
+if _convert is None or hasattr(_convert, "CONVERT_FEATURES"):
+    from .meshconvert import CONVERT_FEATURES  # noqa: E402
+    FEATURE_TYPES.update({cls.type_name: cls for cls in CONVERT_FEATURES})

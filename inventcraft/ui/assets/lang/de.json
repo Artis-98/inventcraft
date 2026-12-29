@@ -1,6 +1,9 @@
 {
 "name": "Deutsch",
 "strings": {
+"Convert Mesh": "Netz konvertieren",
+"Make the round holes and posts of an imported mesh truly round": "Macht die runden Bohrungen und Zapfen eines importierten Netzes wirklich rund",
+"How far the corners of a hole or post may lie off their circle. What is not sure keeps its facets": "Wie weit die Ecken einer Bohrung oder eines Zapfens neben ihrem Kreis liegen dürfen. Was nicht sicher ist, behält seine Facetten",
 "%d object(s) of this file are not imported: they are made of other objects, and it has plain ones as well.": "%d Objekt(e) dieser Datei werden nicht importiert: Sie bestehen aus anderen Objekten, und die Datei enthält auch einfache.",
 "Click where it goes, as often as you like. Esc or a right click ends.": "Klicken Sie dorthin, wo es stehen soll, so oft Sie möchten. Esc oder ein Rechtsklick beendet.",
 "Placed. Click for one more; Esc or a right click ends.": "Platziert. Klicken Sie für ein weiteres; Esc oder ein Rechtsklick beendet.",

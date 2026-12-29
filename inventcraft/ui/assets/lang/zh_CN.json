@@ -1,6 +1,9 @@
 {
 "name": "中文（简体）",
 "strings": {
+"Convert Mesh": "转换网格",
+"Make the round holes and posts of an imported mesh truly round": "将导入网格中的圆孔和圆柱变为真正的圆形",
+"How far the corners of a hole or post may lie off their circle. What is not sure keeps its facets": "孔或圆柱的角点可以偏离其圆多远。不确定的部分保留其小平面",
 "%d object(s) of this file are not imported: they are made of other objects, and it has plain ones as well.": "此文件中有 %d 个对象未导入：它们由其他对象组成，而文件中也有简单对象。",
 "Click where it goes, as often as you like. Esc or a right click ends.": "单击要放置的位置，可多次放置。按 Esc 或单击右键结束。",
 "Placed. Click for one more; Esc or a right click ends.": "已放置。单击可再放一个；按 Esc 或单击右键结束。",

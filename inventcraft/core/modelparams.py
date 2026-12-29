@@ -83,6 +83,7 @@ EXPRESSION_ATTRS: Dict[str, Tuple[str, ...]] = {
     "surface_extend": ("distance",),
     "surface_thicken": ("distance",),
     "repair_body": ("tolerance",),
+    "convert_mesh": ("tolerance",),
     "derive": ("scale", "dx", "dy", "dz", "rx", "ry", "rz"),
 }
 

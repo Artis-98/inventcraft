@@ -7632,6 +7632,15 @@ def _draft_dialogs():
     return {FaceDraftFeature: made}
 
 
+def _convert_dialogs():
+    from ..core.meshconvert import ConvertMeshFeature
+
+    def made(*args):
+        from .meshconvert_ui import ConvertMeshDialog
+        return ConvertMeshDialog(*args)
+    return {ConvertMeshFeature: made}
+
+
 DIALOGS = {
     ExtrudeFeature: ExtrudeDialog,
     RevolveFeature: RevolveDialog,
@@ -7687,6 +7696,7 @@ DIALOGS = {
     **_bend_dialogs(),
     **_surface_dialogs(),
     **_draft_dialogs(),
+    **_convert_dialogs(),
     **_mold_dialogs(),
     **_space_dialogs(),
 }

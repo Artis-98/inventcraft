@@ -37,6 +37,7 @@ from ..core.naming import RefSet, ShapeRef
 from ..core.sketch import STANDARD_PLANES, Sketch, SketchPlane
 from . import dialogs, icons, section_ui
 from ..core.facedraft import FaceDraftFeature
+from ..core.meshconvert import ConvertMeshFeature
 from ..core.mold import CoreCavityFeature
 from . import doctabs, i18n, session, updater
 from .assembly_browser import AssemblyBrowserPanel
@@ -916,6 +917,11 @@ class MainWindow(QtWidgets.QMainWindow):
                         "Make this part sheet metal: it keeps its file and "
                         "its features, and gains the Sheet Metal tab"
                         ).clicked.connect(self.convert_to_sheet_metal)
+        panel.add_small("cylinder", "Convert Mesh",
+                        "Make the round holes and posts of an imported mesh "
+                        "truly round"
+                        ).clicked.connect(
+            lambda: self.new_feature(ConvertMeshFeature))
 
         # its panels are filled with Manage's, further down
         print_tab = r.add_tab(TAB_PRINT)
@@ -7528,7 +7534,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 return
         if cls in (FilletFeature, ChamferFeature, ShellFeature,
                    FaceDraftFeature, CoreCavityFeature, PatternFeature,
-                   MirrorFeature, MoveFeature, ThreadFeature) \
+                   MirrorFeature, MoveFeature, ThreadFeature,
+                   ConvertMeshFeature) \
                 and self.document.shape is None:
             QtWidgets.QMessageBox.information(
                 self, cls.type_name.title(),
