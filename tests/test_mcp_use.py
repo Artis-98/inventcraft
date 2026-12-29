@@ -245,6 +245,29 @@ out = call("assembly_tool", doc=_asm, action="drive", constraint="Turn",
 check("stopped at a clash, it says so", len(out["steps"]) == 1 and
       "stopped there" in out.get("summary", ""), out)
 
+print("a cutting sheet")
+_doc, _out = plate()
+_file = os.path.join(WORK, "blank.icpart")
+call("save_document", doc=_doc, path=_file)
+_cuts = os.path.join(WORK, "cuts.iccam")
+out = call("cam_sheet", action="create", path=_cuts, args={
+    "width": 500, "height": "2*200", "thickness": 10, "margin": 0})
+check("sizes and a sum are taken", out.get("settings", {}).get(
+    "height") == "2*200", out)
+for _key, _value in (("width", -5), ("height", 0), ("width", "wide"),
+                     ("thickness", "0"), ("margin", -1)):
+    out = call("cam_sheet", action="settings", path=_cuts,
+               args={_key: _value})
+    check("%s %r is refused" % (_key, _value), refused(out, _key), out)
+for _count in ("two", 2.5, 0, -1):
+    out = call("cam_sheet", action="add_part", path=_cuts,
+               args={"file": _file, "count": _count})
+    check("count %r is refused" % (_count,), refused(out, "whole number"),
+          out)
+out = call("cam_sheet", action="add_part", path=_cuts,
+           args={"file": _file, "count": 2})
+check("two pieces are two", len(out.get("parts", [])) == 2, out)
+
 print("ok" if not FAILS else "FAILED: %s" % FAILS)
 sys.stdout.flush()
 os._exit(1 if FAILS else 0)
