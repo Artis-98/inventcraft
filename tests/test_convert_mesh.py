@@ -48,12 +48,12 @@ def stl(shape, name, angle=0.3, off=0.05):
     return path
 
 
-def imported(path, **fields):
+def imported(path, tolerance="0.01", **fields):
     doc = Document()
     doc.add_feature(F.ImportFeature(path=path, **fields))
     doc.rebuild()
     before = doc.shape
-    step = meshconvert.ConvertMeshFeature()
+    step = meshconvert.ConvertMeshFeature(tolerance=tolerance)
     doc.add_feature(step)
     doc.rebuild()
     return doc, step, before
@@ -101,10 +101,44 @@ check("left out, the import is what it was",
       len(kernel.faces(alone.shape)) == len(kernel.faces(before))
       and abs(kernel.volume(alone.shape) - kernel.volume(before)) < 1e-9)
 
+check("recognition version is saved", step.field_dict().get("recognition") == 1)
+future = step.field_dict()
+future["recognition"] = 27
+step.load_fields(future)
+doc.rebuild()
+check("unknown recognition keeps the imported facets and explains why",
+      "27" in step.error and step.field_dict().get("recognition") == 27
+      and len(kernel.faces(doc.shape)) == len(kernel.faces(before))
+      and abs(kernel.volume(doc.shape) - kernel.volume(before)) < 1e-9)
+
+for tilt, axis, angle, tolerance in (
+        (31, (1, 2, 3), .3, ".01"), (56, (1, 2, 3), .22, ".002"),
+        (44, (2, -1, 3), .3, ".01")):
+    turned = kernel.rotate(true, (0, 0, 0), axis, tilt)
+    trial, step, raw = imported(stl(turned, "tilt", angle), tolerance)
+    check("rotated plate at %d degrees" % tilt, step.done == (4, 1, 0)
+          and meshconvert._sound(trial.shape, kernel.volume(true)),
+          (step.done, step.error, kernel.volume(trial.shape)))
+    step.suppressed = True
+    trial.rebuild()
+    check("conversion never modifies the imported shape",
+          len(kernel.faces(raw)) == len(kernel.faces(trial.shape))
+          and abs(kernel.volume(raw) - kernel.volume(trial.shape)) < 1e-9)
+
+for radius, depth, tilt in ((6, 3, 0), (4, 1, 31), (6, 3.45, 56)):
+    sink = cut(box(), cylinder(3, 10, 20, 20, 0),
+               kernel.cone(3, radius, depth, (20, 20, 10 - depth), Z))
+    turned = kernel.rotate(sink, (0, 0, 0), (1, 2, 3), tilt)
+    trial, step, raw = imported(stl(turned, "sink"))
+    check("conical entrance at %d degrees tilt" % tilt,
+          step.done == (1, 0, 0) and len(kernel.faces(trial.shape)) == 8
+          and meshconvert._sound(trial.shape, kernel.volume(sink)),
+          (step.done, step.error, kernel.volume(trial.shape)))
+
 print("doubtful: every facet stays")
 for name, shape, rings in (
-        ("a countersunk hole", cut(box(), cylinder(3, 10, 20, 20, 0),
-                                   kernel.cone(3, 6, 3, (20, 20, 7), Z)), 2),
+        ("a cone without a straight bore",
+         cut(box(), kernel.cone(3, 6, 10, (20, 20, 0), Z)), 2),
         ("a drill's tip", cut(box(), cylinder(4, 5, 20, 20, 5),
                               kernel.cone(0.0, 4, 2, (20, 20, 3), Z)), 1),
         ("two that cross", cut(box(), cylinder(3, 10, 20, 20, 0),
@@ -147,8 +181,8 @@ for sides, made in ((6, 0), (8, 0), (11, 0), (12, 1), (24, 1)):
 
 print("some of them sure, some not")
 doc, step, before = imported(stl(cut(
-    box(), cylinder(4, 10, 10, 20, 0), cylinder(3, 10, 40, 20, 0),
-    kernel.cone(3, 6, 3, (40, 20, 7), Z)), "mixed"))
+    box(), cylinder(4, 10, 10, 20, 0),
+    kernel.cone(3, 6, 10, (40, 20, 0), Z)), "mixed"))
 check("the plain one only, and it says so", step.done == (1, 0, 2)
       and "2 round edge(s) kept" in step.summary()
       and any("kept their facets" in w for w in doc.last_report.warnings),

@@ -3,12 +3,12 @@
 A body read from an STL, OBJ or 3MF has a hole as a ring of narrow flat
 facets.  Where such a ring stands square between two flat faces, and its
 corners lie evenly on a circle at both ends, the facets are taken out, the
-two flat faces get true circles, and one cylinder is put between.
+two flat faces get true circles, and one cylinder is put between. A bore
+may also have a single conical entrance with a distinct circular shoulder.
 
 Anything doubtful keeps its facets: a ring of fewer than 12 corners, which
 may well be meant, one that is not even, a wall that leans, is cut open or
-crosses another, a cone, a rounded edge.  Everything else of the body stays
-exactly as it is.
+crosses another, a cone without a straight bore, a rounded edge.
 """
 from __future__ import annotations
 
@@ -35,6 +35,12 @@ class Round:
     walls: List[int] = field(default_factory=list)
     # the two ends: (face, which of its loops, which way the loop runs)
     ends: List[Tuple[int, int, bool]] = field(default_factory=list)
+    # A straight bore may open into one conical entrance.
+    shoulder: float = 0.0
+    opening: float = 0.0
+
+    def radius_at(self, face):
+        return self.opening if self.opening and face == self.ends[1][0] else self.radius
 
 
 def _sub(a, b):
@@ -54,7 +60,8 @@ class _Body:
     """A solid's flat faces with their loops as numbers: which corners, and
     which face lies on the other side of each edge."""
 
-    def __init__(self, solid) -> None:
+    def __init__(self, solid, precision=0.) -> None:
+        self.precision = precision
         from OCP.BRepAdaptor import BRepAdaptor_Surface
         from OCP.BRepTools import BRepTools_WireExplorer
         from OCP.GeomAbs import GeomAbs_Plane
@@ -154,11 +161,9 @@ def _ring(body: _Body, loop, normal, tolerance: float, least: int = LEAST):
     return middle, radius, turned > 0, abs(area)
 
 
-def _far_side(body: _Body, face: int, loop):
-    """The walls that stand on a loop, and where they end: (walls, the face
-    there, which of its loops).  None unless each is a four sided facet and
-    all of them end on one loop of one flat face."""
-    walls, there, ends = [], -1, []
+def _band(body: _Body, face: int, loop):
+    """The straight strip around a ring, and its opposite edges."""
+    walls, ends = [], []
     for _corner, edge in loop:
         wall = body.across(edge, face)
         if wall < 0 or body.normals[wall] is None \
@@ -168,18 +173,108 @@ def _far_side(body: _Body, face: int, loop):
             return None
         sides = [e for _c, e in body.loops[wall][0]]
         other = sides[(sides.index(edge) + 2) % 4]
-        far = body.across(other, wall)
-        if far < 0 or far == face or there not in (-1, far):
-            return None
-        there = far
         walls.append(wall)
         ends.append(other)
-    if body.normals[there] is None or len(set(walls)) != len(walls):
+    if len(set(walls)) != len(walls) or len(set(ends)) != len(ends):
+        return None
+    return walls, ends
+
+
+def _far_side(body, walls, ends):
+    across = {body.across(e, w) for w, e in zip(walls, ends)}
+    if len(across) != 1:
+        return None
+    there = across.pop()
+    if there < 0 or body.normals[there] is None:
         return None
     for k, held in enumerate(body.loops[there]):
-        if len(held) == len(loop) and {e for _c, e in held} == set(ends):
+        if len(held) == len(ends) and {e for _c, e in held} == set(ends):
             return walls, there, k
     return None
+
+
+def _entrance(body, face, k, ring, walls, edges, tolerance):
+    """Accept only a complete coaxial strip between bore and larger mouth."""
+    start, radius, left, _ = ring
+    axis = tuple(-c for c in body.normals[face])
+    eps = min(tolerance, 1e-4)
+
+    def coordinates(i):
+        delta = _sub(body.points[i], start)
+        height = _dot(delta, axis)
+        return height, math.sqrt(max(0, _dot(delta, delta) - height ** 2))
+
+    # The far end of each bore facet must be on the same shoulder.
+    tips = set()
+    for wall, edge in zip(walls, edges):
+        loop = body.loops[wall][0]
+        j = next(j for j, (_, e) in enumerate(loop) if e == edge)
+        tips.update((loop[j][0], loop[(j + 1) % 4][0]))
+    if len(tips) != len(edges):
+        return None
+    shoulder = sum(coordinates(i)[0] for i in tips) / len(tips)
+    if shoulder <= tolerance or any(abs(z - shoulder) > eps or abs(r - radius) > eps
+                                    for z, r in map(coordinates, tips)):
+        return None
+
+    # Walk from the shoulder up the sloping facets. They may be triangles
+    # with additional vertices between the two rims, even in our own STL.
+    todo = [(w, e) for w, e in zip(walls, edges)]
+    seen = set(walls)
+    mouth, rim = None, set()
+    while todo:
+        prev, edge = todo.pop()
+        n = body.across(edge, prev)
+        if n < 0 or body.normals[n] is None:
+            return None
+        if n in seen:
+            continue
+        if _dot(body.normals[n], axis) > 1 - 1e-7:
+            if mouth is not None and mouth != n:
+                return None
+            mouth = n
+            rim.add(edge)
+            continue
+        if len(body.loops[n]) != 1 or not 0 < _dot(body.normals[n], axis) < 1:
+            return None
+        seen.add(n)
+        todo.extend((n, e) for _, e in body.loops[n][0])
+    if mouth is None:
+        return None
+    j = next((j for j, loop in enumerate(body.loops[mouth])
+              if {e for _, e in loop} == rim), None)
+    if j is None or body.is_outline(mouth, j):
+        return None
+    end = _ring(body, body.loops[mouth][j], body.normals[mouth], eps)
+    if not end:
+        return None
+    centre, opening, way, area = end
+    offset = _sub(centre, start)
+    height = _dot(offset, axis)
+    depth = height - shoulder
+    if depth <= tolerance or opening <= radius + tolerance or \
+            math.dist(offset, tuple(c * height for c in axis)) > eps:
+        return None
+
+    # Every vertex must follow the same cone. Integrate the actual faceted
+    # void by signed tetrahedra, including the cap at the mouth.
+    void = area * height / 3
+    straight = set(walls)
+    for n in sorted(seen):
+        points = []
+        for i, _ in body.loops[n][0]:
+            z, r = coordinates(i)
+            if n not in straight:
+                expected = radius + (opening - radius) * (z - shoulder) / depth
+                if not shoulder - eps <= z <= height + eps or abs(r - expected) > eps:
+                    return None
+            points.append(_sub(body.points[i], start))
+        for a, b in zip(points[1:], points[2:]):
+            void -= _dot(points[0], _cross(a, b)) / 6
+    wanted = math.pi * (radius ** 2 * shoulder + depth / 3 *
+                        (radius ** 2 + radius * opening + opening ** 2))
+    return Round(start, centre, radius, len(edges), True, void - wanted,
+                 sorted(seen), [(face, k, left), (mouth, j, way)], shoulder, opening)
 
 
 def _gap(point, a, b) -> float:
@@ -202,10 +297,21 @@ def _find(body: _Body, tolerance: float) -> List[Round]:
             ring = _ring(body, loop, normal, tolerance)
             if ring is None:
                 continue
-            far = _far_side(body, n, loop)
+            band = _band(body, n, loop)
+            if not band:
+                continue
+            far = _far_side(body, *band)
+            if not far and not body.is_outline(n, k):
+                sink = _entrance(body, n, k, ring, *band, tolerance)
+                if sink:
+                    out.append(sink)
+                    taken.update((f, j) for f, j, _ in sink.ends)
+                continue
             if far is None:
                 continue
             walls, there, j = far
+            if there == n:
+                continue
             above = body.normals[there]
             again = _ring(body, body.loops[there][j], above, tolerance)
             if again is None or abs(abs(_dot(normal, above)) - 1) > 1e-6 \
@@ -239,6 +345,7 @@ def _room(body: _Body, one: Round, others: Sequence[Round],
         outline = body.is_outline(face, k)
         if outline:
             continue                    # a disc only grows
+        radius = one.radius_at(face)
         rounds = {(f, j): (r, at) for r in others
                   for (f, j, _w), at in zip(r.ends, (r.start, r.end))}
         for j, loop in enumerate(body.loops[face]):
@@ -246,15 +353,34 @@ def _room(body: _Body, one: Round, others: Sequence[Round],
                 continue
             other = rounds.get((face, j))
             if other is not None and not body.is_outline(face, j):
-                if math.dist(middle, other[1]) < one.radius \
-                        + other[0].radius + tolerance:
+                if math.dist(middle, other[1]) < radius \
+                        + other[0].radius_at(face) + tolerance:
                     return False
                 continue
             at = [body.points[i] for i, _e in loop]
-            if any(_gap(middle, a, b) < one.radius + tolerance
+            if any(_gap(middle, a, b) < radius + tolerance
                    for a, b in zip(at, at[1:] + at[:1])):
                 return False
     return True
+
+
+def _sink_faces(r, axis):
+    """Revolve one connected profile so both faces share the shoulder."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeRevol
+    from OCP.gp import gp_Ax1, gp_Ax2
+
+    direction = kernel.direction(axis)
+    origin = kernel.pnt(r.start)
+    radial = gp_Ax2(origin, direction).XDirection().Coord()
+    profile = BRepBuilderAPI_MakePolygon()
+    for centre, radius in ((r.start, r.radius),
+                           (tuple(a + b * r.shoulder for a, b in zip(r.start, axis)),
+                            r.radius), (r.end, r.opening)):
+        profile.Add(kernel.pnt(tuple(a + b * radius for a, b in zip(centre, radial))))
+    shell = BRepPrimAPI_MakeRevol(profile.Wire(), gp_Ax1(origin, direction),
+                                 2 * math.pi).Shape()
+    return kernel.faces(shell)
 
 
 def _rebuilt(body: _Body, rounds: Sequence[Round]):
@@ -274,14 +400,19 @@ def _rebuilt(body: _Body, rounds: Sequence[Round]):
         axis = _sub(r.end, r.start)
         tall = math.sqrt(_dot(axis, axis))
         axis = tuple(c / tall for c in axis)
-        side = BRepPrimAPI_MakeCylinder(
-            gp_Ax2(kernel.pnt(r.start), kernel.direction(axis)),
-            r.radius, tall).Cylinder().LateralFace()
-        side = TopoDS.Face_s(side)
-        # the seam down the side has two ends, a rim meets itself
-        rims = [e for e in kernel.explore(side, TopAbs_EDGE)
+        if r.opening:
+            faces = _sink_faces(r, axis)
+        else:
+            side = BRepPrimAPI_MakeCylinder(
+                gp_Ax2(kernel.pnt(r.start), kernel.direction(axis)),
+                r.radius, tall).Cylinder().LateralFace()
+            faces = [TopoDS.Face_s(side)]
+        # Exclude the shared shoulder between the bore and its entrance.
+        rims = [e for side in faces for e in kernel.explore(side, TopAbs_EDGE)
                 if len(kernel.vertices(e)) == 1]
         rims.sort(key=lambda e: _dot(_sub(_middle(e), r.start), axis))
+        if r.opening and len(rims) == 4 and rims[1].IsSame(rims[2]):
+            rims = [rims[0], rims[-1]]
         if len(rims) != 2:
             raise kernel.KernelError("a cylinder without two ends")
         for (face, k, left), rim in zip(r.ends, rims):
@@ -290,8 +421,8 @@ def _rebuilt(body: _Body, rounds: Sequence[Round]):
             left = left == (_dot(body.normals[face], axis) > 0)
             circles[(face, k)] = rim.Oriented(
                 TopAbs_FORWARD if left else TopAbs_REVERSED)
-        side = side.Oriented(TopAbs_FORWARD)
-        sides.append(side.Oriented(TopAbs_REVERSED) if r.hole else side)
+        sides.extend(side.Oriented(TopAbs_REVERSED if r.hole else TopAbs_FORWARD)
+                     for side in faces)
 
     shell = TopoDS_Shell()
     make.MakeShell(shell)
@@ -347,6 +478,9 @@ def _good(body: _Body, rounds: List[Round], volume: float):
     not come out right, those of each half that do; None without any."""
     try:
         made = _rebuilt(body, rounds)
+        if body.precision:
+            from OCP.ShapeFix import ShapeFix_ShapeTolerance
+            ShapeFix_ShapeTolerance().LimitTolerance(made, body.precision, 0.)
         if _sound(made, volume + sum(r.gains for r in rounds)):
             return made, rounds
     except Exception:                                   # noqa: BLE001
@@ -373,13 +507,41 @@ def convert(solid, tolerance: float = 0.01) -> Tuple[Any, List[Round], int]:
     from OCP.TopAbs import TopAbs_SHELL
     body = _Body(solid)
     rings = _looks_round(body, tolerance)
-    # one that is hollow inside is left alone
-    rounds = _find(body, tolerance) \
-        if len(kernel.explore(solid, TopAbs_SHELL)) == 1 else []
-    made = _good(body, rounds, kernel.volume(solid)) if rounds else None
-    if made is None:
+    if len(kernel.explore(solid, TopAbs_SHELL)) != 1:
         return solid, [], rings
-    return made[0], made[1], rings - 2 * len(made[1])
+    volume = kernel.volume(solid)
+    rounds = _find(body, tolerance)
+    made = _good(body, rounds, volume) if rounds else None
+    if made:
+        return made[0], made[1], rings - 2 * len(made[1])
+
+    # Binary STL rounds each coordinate independently. On a turned part
+    # triangles in the same plane can consequently have different normals.
+    # Work on a private copy only, with a tighter cap than the ring fit.
+    if all(n is not None for n in body.normals) and any(
+            len(loop) == 3 for loops in body.loops for loop in loops):
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
+        from OCP.ShapeFix import ShapeFix_ShapeTolerance
+        from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
+        precision = min(tolerance, 2e-4)
+        try:
+            copy = BRepBuilderAPI_Copy(solid).Shape()
+            ShapeFix_ShapeTolerance().LimitTolerance(copy, precision, 0.)
+            merge = ShapeUpgrade_UnifySameDomain(copy, True, True, False)
+            merge.SetAngularTolerance(1e-4)
+            merge.SetLinearTolerance(precision)
+            merge.Build()
+            unified = merge.Shape()
+            if _sound(unified, volume):
+                clean = _Body(unified, precision)
+                rings = max(rings, _looks_round(clean, tolerance))
+                rounds = _find(clean, tolerance)
+                made = _good(clean, rounds, volume) if rounds else None
+                if made:
+                    return made[0], made[1], rings - 2 * len(made[1])
+        except Exception:  # an unsuccessful repair leaves the import alone
+            pass
+    return solid, [], rings
 
 
 @dataclass
@@ -392,16 +554,20 @@ class ConvertMeshFeature(Feature):
     name: str = "Convert Mesh"
     # how far the corners of a ring may lie off their circle
     tolerance: str = "0.01"
+    recognition: int = 1
     # what it did when it was last built, to say so; not kept
     done: Tuple[int, int, int] = (0, 0, 0)
 
     def build(self, ctx: BuildContext) -> None:
         from OCP.TopAbs import TopAbs_SOLID
+        self.done = (0, 0, 0)
+        if self.recognition != 1:
+            raise FeatureError("%s: unknown recognition version %s. "
+                               "The mesh keeps its facets." % (self.name, self.recognition))
         tolerance = ctx.evaluate(self.tolerance, "%s tolerance" % self.name)
         if tolerance <= 0:
             raise FeatureError("%s: the tolerance must be more than nothing"
                                % self.name)
-        self.done = (0, 0, 0)
         held = [b for b in ctx.live
                 if not self.solids or b.name in self.solids]
         holes = posts = left = seen = 0
@@ -440,10 +606,11 @@ class ConvertMeshFeature(Feature):
             ", %d round edge(s) kept their facets" % left if left else "")
 
     def field_dict(self) -> Dict[str, Any]:
-        return {"tolerance": self.tolerance}
+        return {"tolerance": self.tolerance, "recognition": self.recognition}
 
     def load_fields(self, data: Dict[str, Any]) -> None:
         self.tolerance = str(data.get("tolerance", "0.01"))
+        self.recognition = data.get("recognition", 1)
 
 
 CONVERT_FEATURES = (ConvertMeshFeature,)
