@@ -1948,10 +1948,13 @@ def op_schema(ws: Workspace, type: str = "") -> Dict[str, Any]:
     if not type:
         return {"ops": ir.index()}
     try:
-        return ir.schema(type)
+        return ir.step_schema(type)
     except KeyError as exc:
         raise BridgeError("UNKNOWN_OP", "no op %r" % type,
-                          ["Ops: %s" % ", ".join(FEATURE_TYPES)]) from exc
+                          ["Ops: %s" % ", ".join(
+                              list(FEATURE_TYPES) + [
+                                  n for n in ir.TREE_OPS
+                                  if n not in FEATURE_TYPES])]) from exc
 
 
 # ---------------------------------------------------------------- sketches

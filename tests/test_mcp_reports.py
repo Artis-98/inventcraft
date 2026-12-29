@@ -181,6 +181,37 @@ check("a leaf cut in two is found", bool(found), got)
 found, got = apart(*block(20, 20, 5), *STRAY)
 check("a part in two pieces is found as ever", bool(found), got)
 
+print("press_pull and the other steps on the tree tell their fields")
+pull = call("op_schema", type="press_pull")
+check("press_pull has a schema", {"face", "by", "to", "name"} <= set(
+    pull.get("properties", ())) and pull.get("required") == ["op", "face"],
+    pull)
+for step in ("properties", "parameter", "edit", "remove", "move"):
+    told = call("op_schema", type=step)
+    check("so has %s" % step, told.get("title") == step
+          and told.get("properties", {}).get("op") == {"const": step}, told)
+check("what is no step is still refused",
+      "no op" in call("op_schema", type="pull_press").get("refused", ""))
+for row in call("op_schema")["ops"]:
+    if "refused" in call("op_schema", type=row["op"]) or "uri" not in row:
+        check("every op listed has its schema", False, row)
+TOP = {"faces": {"normal": "+z"}}
+doc = new()
+out = build(doc, *block(60, 40, 20),
+            {"op": "press_pull", "face": TOP, "by": 8, "name": "Pull top"})
+check("a name is taken", out["ok"], out["summary"])
+check("the extrusion keeps its own, and it is said", any(
+    "Pull top" in n for n in out["notes"]) and "Box" in [
+    f.name for f in host.workspace.get(doc).document.features], out["notes"])
+path = os.path.join(WORK, "dumb.step")
+call("export", doc=doc, path=path)
+doc = new()
+out = build(doc, {"op": "import", "path": path},
+            {"op": "press_pull", "face": TOP, "by": 3, "name": "Pull top"})
+check("where a Direct Edit is added, it has the name", [
+    f.name for f in host.workspace.get(doc).document.features
+    if f.type_name == "direct"] == ["Pull top"], out["summary"])
+
 print("ok" if not FAILS else "FAILED: %s" % FAILS)
 sys.stdout.flush()
 os._exit(1 if FAILS else 0)
