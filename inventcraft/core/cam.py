@@ -403,8 +403,10 @@ class CamDocument:
     def export_gcode(self, path: str, force: bool = False) -> str:
         """The toolpath as G-code for the process, refusing an incomplete
         nest the way the DXF does."""
+        return self._write_gcode(self.sheet_toolpath(), path, force)
+
+    def _write_gcode(self, report: ToolpathReport, path: str, force: bool) -> str:
         from . import gcode
-        report = self.last_report.toolpath
         if not report.cuts:
             raise FileFormatError("there is no toolpath to write - lay out "
                                   "at least one part that generates a cut")
@@ -1058,9 +1060,10 @@ class CamDocument:
         stock.  Better to refuse and say which one, unless the operator has
         deliberately asked for the rest anyway.
         """
-        from . import dxf
+        return self._write_dxf(self.sheet_toolpath(), path, force)
 
-        report = self.last_report.toolpath
+    def _write_dxf(self, report: ToolpathReport, path: str, force: bool) -> str:
+        from . import dxf
         if not report.cuts:
             raise FileFormatError(
                 "there is no toolpath to export - lay out at least one part "
@@ -1125,16 +1128,16 @@ class CamDocument:
             raise FileFormatError(
                 "%d cut(s) could not be generated, so this nest is "
                 "incomplete:\n\n  %s" % (len(wrong), "\n  ".join(wrong[:6])))
-        looked_at, held, out = self.current, self.last_report.toolpath, []
-        write = self.export_dxf if kind == "dxf" else self.export_gcode
+        looked_at, out = self.current, []
+        write = self._write_dxf if kind == "dxf" else self._write_gcode
         try:
             for index, report in enumerate(reports):
                 if not report.cuts and len(reports) > 1:
                     continue
-                self.current, self.last_report.toolpath = index, report
-                out.append(write(self.sheet_file(path, index), force))
+                self.current = index
+                out.append(write(report, self.sheet_file(path, index), force))
         finally:
-            self.current, self.last_report.toolpath = looked_at, held
+            self.current = looked_at
         return out
 
     # ------------------------------------------------------------ edit stack

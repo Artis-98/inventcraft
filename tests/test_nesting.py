@@ -320,6 +320,19 @@ for i, path in enumerate(files):
     with open(programs[i], encoding="ascii") as stream:
         check("no saw cuts in G-code", stream.read() == gcode.plasma(
             toolpaths, cam.cutting_process(), cam.title))
+for selected in (1, 0):
+    cam.show_sheet(1 - selected)
+    cam.rebuild()
+    cam.show_sheet(selected)
+    for force in (False, True):
+        for kind, ext, batch in (("dxf", ".dxf", files), ("gcode", ".nc", programs)):
+            target = os.path.join(WORK, "direct" + ext)
+            getattr(cam, "export_" + kind)(target, force=force)
+            with open(target, "rb") as direct, open(batch[selected], "rb") as expected:
+                check("direct %s sheet %d force=%s" % (kind, selected, force),
+                      direct.read() == expected.read())
+cam.show_sheet(at)
+cam.rebuild()
 saved = cam.snapshot()
 for kind, ext in (("dxf", ".dxf"), ("gcode", ".nc")):
     target = os.path.join(WORK, "job" + ext)
