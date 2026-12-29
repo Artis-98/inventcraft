@@ -1711,19 +1711,114 @@ def _fixed_face(face: TopoDS_Shape) -> TopoDS_Shape:
     return fixer.Face()
 
 
+# one whole circle of this radius or less, made smaller, ends the program
+# inside the kernel's flat offset: no error, everything unsaved gone
+_DEADLY_RADIUS = 1.0 + 1e-5
+
+
+def _whole_circle(wire: TopoDS_Shape) -> Optional[TopoDS_Shape]:
+    """The edge of a wire that is one whole circle, or None."""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.GeomAbs import GeomAbs_Circle
+    edges = explore(wire, TopAbs_EDGE)
+    if len(edges) != 1:
+        return None
+    curve = BRepAdaptor_Curve(TopoDS.Edge_s(edges[0]))
+    turn = abs(curve.LastParameter() - curve.FirstParameter())
+    return edges[0] if curve.GetType() == GeomAbs_Circle \
+        and abs(turn - 2.0 * math.pi) < 1e-6 else None
+
+
+def _small_circle(wire: TopoDS_Shape) -> bool:
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    edge = _whole_circle(wire)
+    return edge is not None and BRepAdaptor_Curve(TopoDS.Edge_s(
+        edge)).Circle().Radius() <= _DEADLY_RADIUS
+
+
+def _circle_resized(wire: TopoDS_Shape, by: float) -> List[TopoDS_Shape]:
+    """A wire that is one circle with ``by`` more radius, begun at the same
+    place and run the same way; nothing when no radius is left."""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    edge = _whole_circle(wire)
+    curve = BRepAdaptor_Curve(TopoDS.Edge_s(edge))
+    circle = curve.Circle()
+    radius = circle.Radius() + by
+    if radius < 1e-6:
+        return []
+    circle.SetRadius(radius)
+    made = BRepBuilderAPI_MakeEdge(circle, curve.FirstParameter(),
+                                   curve.LastParameter()).Edge()
+    return [BRepBuilderAPI_MakeWire(TopoDS.Edge_s(
+        made.Oriented(edge.Orientation()))).Wire()]
+
+
+def flat_offset(shape: TopoDS_Shape, distance: float, join
+                ) -> Optional[List[TopoDS_Shape]]:
+    """The loops of a flat face grown (distance > 0) or shrunk, holes and
+    all, or of one closed wire, whose direction says which way is out; None
+    when it cannot be done.  Every flat offset of a loop that may be a
+    circle goes through here: the small ones that get smaller are made by
+    their radius, since the kernel does not survive them."""
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
+
+    def loops_of(what) -> Optional[List[TopoDS_Shape]]:
+        maker = BRepOffsetAPI_MakeOffset(what, join)
+        maker.Perform(float(distance))
+        return list(explore(maker.Shape(), TopAbs_WIRE)) \
+            if maker.IsDone() else None
+
+    if shape.ShapeType() == TopAbs_WIRE:
+        if _small_circle(shape):
+            out = _whole_circle(shape).Orientation() != TopAbs_REVERSED
+            return _circle_resized(shape, distance if out else -distance)
+        return loops_of(TopoDS.Wire_s(shape))
+
+    face = TopoDS.Face_s(shape)
+    outer, *holes = _face_loops(face)
+    if distance > 0:
+        # the outline grows and the holes close: they never meet
+        small = [w for w in holes if _small_circle(w)]
+        if not small:
+            return loops_of(face)
+        from OCP.BRepTools import BRepTools_ReShape
+        without = BRepTools_ReShape()
+        for wire in small:
+            without.Remove(wire)
+        loops = loops_of(TopoDS.Face_s(without.Apply(face)))
+        if loops is not None:
+            for wire in small:
+                loops += _circle_resized(wire, -distance)
+        return loops
+    if not _small_circle(outer):
+        return loops_of(face)
+    # the outline closes and the holes in it grow, maybe out through it
+    left = _circle_resized(outer, distance)
+    if not left or not holes:
+        return left
+    rest = BRepBuilderAPI_MakeFace(TopoDS.Wire_s(left[0]), True).Face()
+    for wire in holes:
+        grown = flat_offset(BRepBuilderAPI_MakeFace(
+            TopoDS.Wire_s(wire), True).Face(), -distance, join)
+        if not grown:
+            return None
+        maker = BRepAlgoAPI_Cut(rest, BRepBuilderAPI_MakeFace(
+            TopoDS.Wire_s(grown[0]), True).Face())
+        maker.Build()
+        pieces = explore(maker.Shape(), TopAbs_FACE) if maker.IsDone() else []
+        if not pieces:
+            return []
+        rest = max(pieces, key=lambda f: abs(face_area(f)))
+    return _face_loops(rest)
+
+
 def _offset_face(face: TopoDS_Shape, distance: float) -> TopoDS_Shape:
     """A flat face grown (distance > 0) or shrunk, holes and all; None
     when it shrinks away to nothing."""
-    from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
     from OCP.GeomAbs import GeomAbs_Intersection
     if abs(distance) < 1e-9:
         return face
-    maker = BRepOffsetAPI_MakeOffset(TopoDS.Face_s(face),
-                                     GeomAbs_Intersection)
-    maker.Perform(float(distance))
-    if not maker.IsDone():
-        return None
-    wires = list(explore(maker.Shape(), TopAbs_WIRE))
+    wires = flat_offset(face, distance, GeomAbs_Intersection)
     if not wires:
         return None
     surface = BRep_Tool.Surface_s(TopoDS.Face_s(face))
