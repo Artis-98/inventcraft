@@ -1450,6 +1450,9 @@ class AssemblyController(QtCore.QObject):
         self.host.properties.update_from(doc)
         self.host.update_title()
         self.relations.sync()
+        measure = getattr(self.host, "measure_dialog", None)
+        if measure is not None:
+            measure.model_changed()
 
         host = self.host
         host.status_build.setText(report.message)

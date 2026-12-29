@@ -447,6 +447,18 @@ class Readout(QtWidgets.QScrollArea):
             window.resize(window.width(), window.minimumSizeHint().height())
 
 
+def _same_place(a, b) -> bool:
+    """The same face, edge or point, where it was.  Two placements worked
+    out apart are never the same to ``IsSame``, however equal."""
+    if a.IsSame(b):
+        return True
+    if not a.IsPartner(b):
+        return False
+    one, two = (s.Location().Transformation() for s in (a, b))
+    return all(abs(one.Value(r, c) - two.Value(r, c)) < 1e-7
+               for r in (1, 2, 3) for c in (1, 2, 3, 4))
+
+
 class MeasureDialog(QtWidgets.QDialog):
     """Two picks, measured: see the module's note."""
 
@@ -696,17 +708,25 @@ class MeasureDialog(QtWidgets.QDialog):
         return True
 
     def model_changed(self) -> None:
-        """The part was built again.  A pick on its body as it was before
-        would go on giving the old numbers: it is let go."""
-        if not self.picks or not getattr(self.host, "in_part", False):
+        """The part was built again, or a component moved.  A pick on it
+        as it was before would go on giving the old numbers: it is let
+        go."""
+        if not self.picks:
             return
-        document = self.host.document
-        whole = [s for s in (document.shape, getattr(
-            document, "everything", None)) if s is not None]
+        assembly = getattr(self.host, "assembly", None)
+        if getattr(self.host, "in_part", False):
+            document = self.host.document
+            whole = [s for s in (document.shape, getattr(
+                document, "everything", None)) if s is not None]
+        elif assembly is not None:
+            whole = [s for s in (o.placed() for o in assembly.occurrences)
+                     if s is not None]
+        else:
+            return
         for shape in self.picks:
             if self._is_endless(shape) or id(shape) in self._names:
                 continue
-            if not any(shape.IsSame(s) for body in whole
+            if not any(_same_place(shape, s) for body in whole
                        for s in kernel.explore(body, shape.ShapeType())):
                 self.restart()
                 return
