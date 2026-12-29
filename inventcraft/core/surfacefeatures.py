@@ -155,7 +155,7 @@ class SurfaceStep(Feature):
             setattr(self, key, [str(n) for n in data.get(key) or [] if n])
         if hasattr(self, "whole"):
             # one from 0.6.8 or before builds as it did then, to the hair
-            self.whole = bool(data.get("whole", False))
+            self.whole = data.get("whole") is True
 
 
 def _refs():
