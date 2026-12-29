@@ -1,6 +1,8 @@
 {
 "name": "日本語",
 "strings": {
+"Click where it goes, as often as you like. Esc or a right click ends.": "配置する場所をクリックします。何度でも配置できます。Esc または右クリックで終了します。",
+"Placed. Click for one more; Esc or a right click ends.": "配置しました。クリックするともう 1 つ配置します。Esc または右クリックで終了します。",
 "%d hole%s. Click the face for one more, a point to drill it or not, another face to start there.": "%d 個の穴%.0s。面をクリックすると穴を追加、点をクリックすると穴あけの有無を切り替え、別の面をクリックするとそこからやり直します。",
 "Nothing left to undo in this window.": "このウィンドウで元に戻す操作はもうありません。",
 "%s is meant for up to %g mm but the sheet is %g mm - pick another process": "%s は %g mm までの設定ですが、板は %g mm です - 別の加工条件を選んでください",

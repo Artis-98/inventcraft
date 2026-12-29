@@ -1,6 +1,8 @@
 {
   "name": "Čeština",
   "strings": {
+"Click where it goes, as often as you like. Esc or a right click ends.": "Klepněte tam, kam patří, kolikrát chcete. Esc nebo klepnutí pravým tlačítkem ukončí.",
+"Placed. Click for one more; Esc or a right click ends.": "Umístěno. Klepnutím přidáte další; Esc nebo klepnutí pravým tlačítkem ukončí.",
 "%d hole%s. Click the face for one more, a point to drill it or not, another face to start there.": "Díry: %d%.0s. Klepnutím na plochu přidáte další, na bod určíte, zda se vrtá, na jinou plochu začnete tam.",
 "Nothing left to undo in this window.": "V tomto okně už není co vrátit.",
 "%s is meant for up to %g mm but the sheet is %g mm - pick another process": "%s je určen nejvýše pro %g mm, ale tabule má %g mm - zvolte jiný proces",

@@ -1158,6 +1158,7 @@ class AssemblyController(QtCore.QObject):
         self.browser = AssemblyBrowser(host)
         self.dialog: Optional[QtWidgets.QDialog] = None
         self.tool: Optional[str] = None
+        self._carried = None        # what hangs on the pointer to be placed
         # ghosted context from the levels above, while editing in place
         self.ghosts: List[Dict[str, Any]] = []
         self._drag_snapshot: Optional[str] = None
@@ -2599,20 +2600,38 @@ class AssemblyController(QtCore.QObject):
                 fileformat.patterns(fileformat.PART, fileformat.ASSEMBLY),
                 fileformat.type_filter(fileformat.PART),
                 fileformat.type_filter(fileformat.ASSEMBLY)))
-        self.place_files(paths, at_origin)
-
-    def place_files(self, paths: List[str], at_origin: bool = False,
-                    at=None) -> None:
-        """These files into the assembly: chosen in Place Component, or
-        dropped on the window, ``at`` the pixel of the view under them."""
-        doc = self.document
+        doc = self.document         # the file dialog ran its own loop
         if doc is None or not paths:
             return
-        self.take_over()
         first = not doc.occurrences
+        if at_origin or first:
+            # the first one stands on the origin, grounded, and is placed
+            # as ever; several files at once are then all there
+            self.place_files(paths, at_origin)
+            if at_origin or len(paths) > 1 or not doc.occurrences:
+                return
+        paths = self._placeable(paths)
+        if not paths:
+            return
+        from .place_pointer import Carried
+        self._carried = Carried(self, paths)
+        if not self._carried.parts:         # nothing in it to hang there
+            self._drop_carried()
+            if not first:
+                self.place_files(paths)
+
+    def _drop_carried(self) -> bool:
+        """End Place Component where a part still hangs on the pointer."""
+        carried, self._carried = self._carried, None
+        if carried is None:
+            return False
+        carried.end()
+        return True
+
+    def _placeable(self, paths: List[str]) -> List[str]:
+        """Those of these files that can be placed; it says why not."""
+        doc, out = self.document, []
         target = os.path.normcase(os.path.abspath(doc.path)) if doc.path else ""
-        doc.push_undo()
-        arrivals: List[Occurrence] = []
         for path in paths:
             if target and os.path.normcase(os.path.abspath(path)) == target:
                 QtWidgets.QMessageBox.warning(
@@ -2625,10 +2644,30 @@ class AssemblyController(QtCore.QObject):
                 QtWidgets.QMessageBox.warning(self.host, "Place Component",
                                               str(exc))
                 continue
-            arrivals.append(doc.place(path))
+            out.append(path)
+        return out
 
-        if not arrivals:
+    def place_files(self, paths: List[str], at_origin: bool = False,
+                    at=None) -> None:
+        """These files into the assembly: chosen in Place Component, or
+        dropped on the window, ``at`` the pixel of the view under them."""
+        doc = self.document
+        if doc is None or not paths:
             return
+        self.take_over()
+        self._put(paths, at_origin, at)
+
+    def _put(self, paths: List[str], at_origin: bool = False, at=None,
+             where=None) -> bool:
+        """These files into the assembly, one step to undo: in a row, under
+        the pixel ``at``, or ``where`` they hung on the pointer."""
+        doc = self.document
+        paths = self._placeable(paths) if doc is not None else []
+        if not paths:
+            return False
+        first = not doc.occurrences
+        doc.push_undo()
+        arrivals: List[Occurrence] = [doc.place(path) for path in paths]
         # the bodies have to be loaded before anything can be set down beside
         # anything else, so this first rebuild is what measures them
         doc.rebuild()
@@ -2636,11 +2675,15 @@ class AssemblyController(QtCore.QObject):
             for occurrence in arrivals:
                 occurrence.placement = constraints3d.Placement()
                 occurrence.grounded = True
+        elif where is not None and len(where) == len(arrivals):
+            for occurrence, spot in zip(arrivals, where):
+                occurrence.placement = spot
         else:
             self._spread(arrivals)
             if at is not None and not first:
                 self._bring_under(arrivals, at)
-        report = self.rebuild(keep_camera=at is not None and not first)
+        report = self.rebuild(keep_camera=not first and (
+            at is not None or where is not None))
 
         self.host.status_message.setStyleSheet("")
         if at_origin:
@@ -2656,6 +2699,7 @@ class AssemblyController(QtCore.QObject):
         if report.missing:
             QtWidgets.QMessageBox.warning(self.host, "Place Component",
                                           report.message)
+        return True
 
     def _clear_group(self, arrivals: List[Occurrence]) -> None:
         """Move pasted components along X together, just far enough not to
@@ -2714,8 +2758,8 @@ class AssemblyController(QtCore.QObject):
     def _spread(self, arrivals: List[Occurrence]) -> None:
         """Set new components down in a row rather than inside each other.
 
-        Inventor drops a component where you click; there is no click here,
-        so the next free spot along X is the honest equivalent.  Anything
+        Where there is no click to say where, the next free spot along X;
+        what hangs on the pointer hangs so beside one another.  Anything
         already constrained is left alone - the solver owns its position.
         """
         doc = self.document
@@ -4063,6 +4107,7 @@ class AssemblyController(QtCore.QObject):
         self.viewport.clear_selection()
 
     def close_dialogs(self) -> None:
+        self._drop_carried()
         if self.dialog is not None:
             dialog = self.dialog
             self.dialog = None
@@ -4105,6 +4150,9 @@ class AssemblyController(QtCore.QObject):
     def on_escape(self) -> bool:
         if self._pending_create:
             return self.cancel_pending()
+        if self._drop_carried():
+            self.host.status_message.setText("")
+            return True
         if self.dialog is not None:
             getattr(self.dialog, "cancel", self.dialog.close)()
             return True

@@ -1,6 +1,8 @@
 {
 "name": "Português (Brasil)",
 "strings": {
+"Click where it goes, as often as you like. Esc or a right click ends.": "Clique onde ele deve ficar, quantas vezes quiser. Esc ou um clique direito encerra.",
+"Placed. Click for one more; Esc or a right click ends.": "Colocado. Clique para mais um; Esc ou um clique direito encerra.",
 "%d hole%s. Click the face for one more, a point to drill it or not, another face to start there.": "%d furo(s)%.0s. Clique na face para mais um, em um ponto para furá-lo ou não, em outra face para começar lá.",
 "Nothing left to undo in this window.": "Não há mais nada a desfazer nesta janela.",
 "%s is meant for up to %g mm but the sheet is %g mm - pick another process": "%s é indicado para até %g mm, mas a chapa tem %g mm - escolha outro processo",
