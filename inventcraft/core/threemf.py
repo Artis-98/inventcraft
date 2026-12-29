@@ -15,6 +15,10 @@ support blocker.  Then all the solids of a part are one object of several
 volumes, and ``Metadata/model_settings.config`` says what each is, the way
 Bambu Studio, OrcaSlicer and the slicers made from them write theirs.
 Other slicers ignore that file, so to them an area is one more body.
+
+An assembly (write_assembly) is an object for each component, by its name
+and where it sits, a sub-assembly one made of its own.  A part placed many
+times is one mesh, and every component of it points there.
 """
 
 from __future__ import annotations
@@ -116,6 +120,35 @@ def settings_xml(parts, title: str = "Part") -> str:
     return "\n".join(out) + "\n"
 
 
+def _head(w, title: str) -> None:
+    w('<?xml version="1.0" encoding="UTF-8"?>\n')
+    w('<model unit="millimeter" xml:lang="en-US" xmlns="%s">\n' % NS)
+    w(' <metadata name="Application">InventCraft</metadata>\n')
+    if title:
+        w(' <metadata name="Title">%s</metadata>\n' % escape(title))
+
+
+def _materials(w, colours: Sequence[str]) -> None:
+    w('  <basematerials id="1">\n')
+    for i, c in enumerate(colours):
+        w('   <base name=%s displaycolor="%s"/>\n'
+          % (quoteattr("Colour %d" % (i + 1)), c))
+    w('  </basematerials>\n')
+
+
+def _mesh(w, number: int, name: str, colour: int, points, tris) -> None:
+    w('  <object id="%d" type="model" name=%s pid="1" pindex="%d">\n'
+      % (number, quoteattr(name), colour))
+    w('   <mesh>\n    <vertices>\n')
+    for x, y, z in points:
+        w('     <vertex x="%s" y="%s" z="%s"/>\n'
+          % (_num(x), _num(y), _num(z)))
+    w('    </vertices>\n    <triangles>\n')
+    for a, b, c in tris:
+        w('     <triangle v1="%d" v2="%d" v3="%d"/>\n' % (a, b, c))
+    w('    </triangles>\n   </mesh>\n  </object>\n')
+
+
 def model_xml(parts: Sequence[Tuple[str, object, Optional[str]]],
               deflection: float = 0.05, source: str = "") -> str:
     """The model file for (name, shape, colour) parts, each placed where
@@ -129,32 +162,14 @@ def model_xml(parts: Sequence[Tuple[str, object, Optional[str]]],
             colours.append(c)
     out = io.StringIO()
     w = out.write
-    w('<?xml version="1.0" encoding="UTF-8"?>\n')
-    w('<model unit="millimeter" xml:lang="en-US" xmlns="%s">\n' % NS)
-    w(' <metadata name="Application">InventCraft</metadata>\n')
-    if source:
-        # which file it came from, for the way back; the name only, since
-        # a 3MF gets shared and a folder says whose computer it was
-        w(' <metadata name="Title">%s</metadata>\n' % escape(
-            os.path.splitext(os.path.basename(source))[0]))
+    # which file it came from, for the way back; the name only, since a
+    # 3MF gets shared and a folder says whose computer it was
+    _head(w, os.path.splitext(os.path.basename(source))[0])
     w(' <resources>\n')
-    w('  <basematerials id="1">\n')
-    for i, c in enumerate(colours):
-        w('   <base name=%s displaycolor="%s"/>\n'
-          % (quoteattr("Colour %d" % (i + 1)), c))
-    w('  </basematerials>\n')
+    _materials(w, colours)
     for k, (name, shape, colour) in enumerate(p[:3] for p in parts):
         points, tris = printing.indexed(shape, deflection)
-        w('  <object id="%d" type="model" name=%s pid="1" pindex="%d">\n'
-          % (k + 2, quoteattr(name), colours.index(_colour(colour))))
-        w('   <mesh>\n    <vertices>\n')
-        for x, y, z in points:
-            w('     <vertex x="%s" y="%s" z="%s"/>\n'
-              % (_num(x), _num(y), _num(z)))
-        w('    </vertices>\n    <triangles>\n')
-        for a, b, c in tris:
-            w('     <triangle v1="%d" v2="%d" v3="%d"/>\n' % (a, b, c))
-        w('    </triangles>\n   </mesh>\n  </object>\n')
+        _mesh(w, k + 2, name, colours.index(_colour(colour)), points, tris)
     build = list(range(2, len(parts) + 2))
     if grouped:
         # each part one object, made of its solids and its areas
@@ -186,6 +201,118 @@ def write(path: str, parts: Sequence[Tuple[str, object, Optional[str]]],
         if has_settings(parts):
             z.writestr(SETTINGS, settings_xml(parts, os.path.splitext(
                 os.path.basename(source or path))[0]))
+    return path
+
+
+def _transform(turn, move) -> str:
+    """Twelve numbers as 3MF has them: a point is a row, so the turn goes
+    in by its columns, and the move comes last.  More decimals than a
+    point's, for what is far from its component's origin."""
+    out = []
+    for v in list(np.asarray(turn).T.ravel()) + list(move):
+        text = ("%.9f" % v).rstrip("0").rstrip(".")
+        out.append("0" if text in ("-0", "") else text)
+    return " ".join(out)
+
+
+def write_assembly(path: str, document, deflection: float = 0.05,
+                   keep: bool = False, angle: float = 0.3) -> str:
+    """An assembly's 3MF: what its STEP has in it, by the same names and in
+    the same colours, hidden and suppressed components left out of both.
+
+    Every component is an object by its name, a sub-assembly one made of
+    its own; a part placed many times is one mesh, once for each colour it
+    has.  All moved together so the lowest corner is at zero, as a part's,
+    or with ``keep`` where the assembly has them."""
+    from itertools import groupby
+
+    from OCP.TopLoc import TopLoc_Location
+    from . import glb
+    colours: List[str] = []
+    meshes: List[Tuple] = []        # (name, colour, points, triangles)
+    held: dict = {}
+    # (its names from the assembly down, its mesh, turn, move)
+    placed: List[Tuple] = []
+    low = []
+    for item in glb.drawn_items(document):
+        shape, colour = item["shape"], _colour(item["look"].colour)
+        names = [item["name"]]
+        if item["part"].startswith(item["name"] + "/"):
+            names += item["part"][len(item["name"]) + 1:].split("/")
+        called = names[-1].rsplit(":", 1)[0]
+        where = glb._matrix(shape.Location())
+        turn, move = where[:3, :3], where[:3, 3]
+        own = shape.Located(TopLoc_Location())
+        if abs(np.linalg.det(turn) - 1.0) > 1e-6:
+            # mirrored or scaled by its place: as it is there, since not
+            # every program turns the triangles of a mirrored one round
+            own, turn, move = shape, np.eye(3), np.zeros(3)
+        bucket = held.setdefault((hash(own), colour, called), [])
+        number = next((n for s, n in bucket if s.IsEqual(own)), None)
+        if number is None:
+            try:
+                points, tris = printing.indexed(own, deflection, angle)
+            except ValueError:
+                continue            # no faces, so nothing a mesh can hold
+            if not len(tris):
+                continue
+            a, b, c = (points[tris[:, i]] for i in range(3))
+            if np.einsum("ij,ij->i", a, np.cross(b, c)).sum() < 0:
+                tris = tris[:, ::-1]
+            if colour not in colours:
+                colours.append(colour)
+            number = len(meshes)
+            meshes.append((called, colour, points, tris))
+            bucket.append((own, number))
+        placed.append((names, number, turn, move))
+        low.append((meshes[number][2] @ turn.T + move).min(axis=0))
+    if not placed:
+        raise ValueError("there is nothing to export")
+    out = io.StringIO()
+    w = out.write
+    _head(w, document.title or "Assembly")
+    w(' <resources>\n')
+    _materials(w, colours)
+    for i, (name, colour, points, tris) in enumerate(meshes):
+        _mesh(w, i + 2, name, colours.index(colour), points, tris)
+    last = len(meshes) + 1
+
+    def made_of(name, members) -> int:
+        """The object of these components, its number."""
+        nonlocal last
+        last += 1
+        w('  <object id="%d" type="model" name=%s>\n   <components>\n'
+          % (last, quoteattr(name)))
+        for number, at in members:
+            w('    <component objectid="%d"%s/>\n'
+              % (number, ' transform="%s"' % at if at else ""))
+        w('   </components>\n  </object>\n')
+        return last
+
+    def objects(some, deep=0) -> List[int]:
+        """An object for each component, those inside it written first: a
+        3MF names nothing before it is there."""
+        numbers = []
+        for name, own in groupby(some, key=lambda p: p[0][deep]):
+            own = list(own)
+            alone = [p for p in own if len(p[0]) == deep + 1]
+            inside = [p for p in own if len(p[0]) > deep + 1]
+            members = [(n + 2, _transform(turn, move))
+                       for _names, n, turn, move in alone]
+            members += [(n, "") for n in objects(inside, deep + 1)]
+            numbers.append(made_of(name, members))
+        return numbers
+    build = objects(placed)
+    shift = "" if keep else ' transform="%s"' % _transform(
+        np.eye(3), -np.min(low, axis=0))
+    w(' </resources>\n <build>\n')
+    for number in build:
+        w('  <item objectid="%d"%s/>\n' % (number, shift))
+    w(' </build>\n</model>\n')
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", CONTENT_TYPES)
+        z.writestr("_rels/.rels", RELS)
+        z.writestr("3D/3dmodel.model", out.getvalue())
     return path
 
 

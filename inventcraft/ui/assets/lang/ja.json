@@ -1,6 +1,7 @@
 {
 "name": "日本語",
 "strings": {
+"3MF, each component by name and colour (*.3mf)": "3MF、各コンポーネントに名前と色 (*.3mf)",
 "Flat pattern: %.3f x %.3f, %d bend(s) up (chain lines), %d down (dashed lines).%s": "展開図: %.3f x %.3f、上向きの曲げ %d (一点鎖線)、下向き %d (破線)。%s",
 "%s is meant for up to %g mm but the sheet is %g mm - pick another process": "%s は %g mm までの設定ですが、板は %g mm です - 別の加工条件を選んでください",
 "%s: it removes nothing, there is no material within %g mm to each side of the sketch": "%s: 何も削除されません。スケッチの両側 %g mm 以内に材料がありません",

@@ -1,6 +1,7 @@
 {
 "name": "Português (Brasil)",
 "strings": {
+"3MF, each component by name and colour (*.3mf)": "3MF, cada componente com nome e cor (*.3mf)",
 "Flat pattern: %.3f x %.3f, %d bend(s) up (chain lines), %d down (dashed lines).%s": "Planificação: %.3f x %.3f, %d dobra(s) para cima (traço e ponto), %d para baixo (tracejadas).%s",
 "%s is meant for up to %g mm but the sheet is %g mm - pick another process": "%s é indicado para até %g mm, mas a chapa tem %g mm - escolha outro processo",
 "%s: it removes nothing, there is no material within %g mm to each side of the sketch": "%s: nada é removido, não há material a até %g mm de cada lado do esboço",

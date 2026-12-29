@@ -31,6 +31,9 @@ SHAPE_FORMATS = (("step", "STEP (*.step *.stp)"),
                  ("glb", "GLB for the web, in colour (*.glb)"),
                  ("iges", "IGES (*.iges *.igs)"),
                  ("brep", "BREP (*.brep)"))
+# and an assembly's, each component an object of its own
+ASSEMBLY_FORMATS = SHAPE_FORMATS + (
+    ("3mf", "3MF, each component by name and colour (*.3mf)"),)
 
 
 # the formats that can be written in a UCS of the part
@@ -138,7 +141,7 @@ class OptionsDialog(QtWidgets.QDialog):
                 note.setWordWrap(True)
                 note.setProperty("hint", True)
                 form.addWidget(note)
-        elif kind in ("stl", "glb"):
+        elif kind in ("stl", "glb", "3mf"):
             box = QtWidgets.QGroupBox("Triangles")
             v = QtWidgets.QFormLayout(box)
             self.quality = QtWidgets.QComboBox()
@@ -201,7 +204,7 @@ class OptionsDialog(QtWidgets.QDialog):
             o.black = self.black.isChecked()
             if self.dpi is not None:
                 o.dpi = int(self.dpi.currentData())
-        elif self.kind in ("stl", "glb"):
+        elif self.kind in ("stl", "glb", "3mf"):
             o.stl_quality = self.quality.currentData()
         elif self.kind == "step":
             o.schema = self.schema.currentData() or ""
@@ -212,7 +215,8 @@ class OptionsDialog(QtWidgets.QDialog):
 
 def has_choices(kind: str, frames: Sequence[str] = ()) -> bool:
     """Whether there is anything to choose for this format."""
-    return kind in ("pdf", "dxf", "dwg", "svg", "png", "stl", "glb", "step") \
+    return kind in ("pdf", "dxf", "dwg", "svg", "png", "stl", "glb", "3mf",
+                    "step") \
         or bool(frames and kind in FRAMED)
 
 
@@ -361,6 +365,13 @@ def write_shape(shape, path: str, kind: str, options: ExportOptions,
         from ..core import glb
         glb.export(document, path, options.stl_quality)
         return path
+    deflection = {"coarse": 0.2, "fine": 0.05,
+                  "very fine": 0.01}.get(options.stl_quality, 0.05)
+    if kind == "3mf":
+        from ..core import threemf
+        return threemf.write_assembly(
+            path, document, deflection,
+            angle=0.5 if deflection > 0.1 else 0.2)
     if os.path.splitext(path)[1].lower() in (".step", ".stp") and (
             hasattr(document, "occurrences")
             or hasattr(document, "coloured_bodies")):
@@ -382,8 +393,6 @@ def write_shape(shape, path: str, kind: str, options: ExportOptions,
                              % options.frame)
         shape = kernel.into_frame(shape, frame)
     if kind == "stl":
-        deflection = {"coarse": 0.2, "fine": 0.05,
-                      "very fine": 0.01}.get(options.stl_quality, 0.05)
         fileio.write_shape(shape, path, deflection=deflection,
                            angular=0.5 if deflection > 0.1 else 0.2)
         return path

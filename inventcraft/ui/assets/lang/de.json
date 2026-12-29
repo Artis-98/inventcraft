@@ -1,6 +1,7 @@
 {
 "name": "Deutsch",
 "strings": {
+"3MF, each component by name and colour (*.3mf)": "3MF, jede Komponente mit Name und Farbe (*.3mf)",
 "Flat pattern: %.3f x %.3f, %d bend(s) up (chain lines), %d down (dashed lines).%s": "Abwicklung: %.3f x %.3f, %d Biegung(en) nach oben (Strichpunktlinien), %d nach unten (Strichlinien).%s",
 "%s is meant for up to %g mm but the sheet is %g mm - pick another process": "%s ist für höchstens %g mm gedacht, die Tafel ist aber %g mm dick - wählen Sie ein anderes Verfahren",
 "%s: it removes nothing, there is no material within %g mm to each side of the sketch": "%s: es wird nichts entfernt, innerhalb von %g mm zu jeder Seite der Skizze ist kein Material",

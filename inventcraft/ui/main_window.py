@@ -5413,13 +5413,14 @@ class MainWindow(QtWidgets.QMainWindow):
         elif as_new and getattr(document, "shape", None) is not None \
                 and document.doc_type in (fileformat.PART,
                                           fileformat.ASSEMBLY):
-            from .export_dialog import (SHAPE_FORMATS, ExportFileDialog,
-                                        write_shape)
+            from .export_dialog import (ASSEMBLY_FORMATS, SHAPE_FORMATS,
+                                        ExportFileDialog, write_shape)
             dialog = ExportFileDialog(
                 self, "Save As", self.in_project(
                     document.title
                     + fileformat.extension_for(document.doc_type)),
-                SHAPE_FORMATS, native=fileformat.save_filter(
+                ASSEMBLY_FORMATS if document.doc_type == fileformat.ASSEMBLY
+                else SHAPE_FORMATS, native=fileformat.save_filter(
                     document.doc_type).split(";;")[0],
                 frames=self._ucs_frames())
             chosen, kind, options = dialog.run()
@@ -6326,12 +6327,12 @@ class MainWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.information(self, "Export",
                                               "There is no body to export.")
             return
-        from .export_dialog import SHAPE_FORMATS, ExportFileDialog, \
-            write_shape
+        from .export_dialog import ASSEMBLY_FORMATS, SHAPE_FORMATS, \
+            ExportFileDialog, write_shape
         formats = SHAPE_FORMATS
         if self.in_assembly:
             # an assembly can also go out as a robot, for ROS and Gazebo
-            formats = SHAPE_FORMATS + (("urdf", "URDF robot (*.urdf)"),)
+            formats = ASSEMBLY_FORMATS + (("urdf", "URDF robot (*.urdf)"),)
         dialog = ExportFileDialog(
             self, "Export", self.in_project(document.title + ".step"),
             formats, default="step", frames=self._ucs_frames())
