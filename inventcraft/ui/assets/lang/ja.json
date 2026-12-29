@@ -1,6 +1,7 @@
 {
 "name": "日本語",
 "strings": {
+"%d object(s) of this file are not imported: they are made of other objects, and it has plain ones as well.": "このファイルのオブジェクト %d 個は読み込まれません。ほかのオブジェクトから構成されており、ファイルには単純なオブジェクトも含まれているためです。",
 "Click where it goes, as often as you like. Esc or a right click ends.": "配置する場所をクリックします。何度でも配置できます。Esc または右クリックで終了します。",
 "Placed. Click for one more; Esc or a right click ends.": "配置しました。クリックするともう 1 つ配置します。Esc または右クリックで終了します。",
 "%d hole%s. Click the face for one more, a point to drill it or not, another face to start there.": "%d 個の穴%.0s。面をクリックすると穴を追加、点をクリックすると穴あけの有無を切り替え、別の面をクリックするとそこからやり直します。",

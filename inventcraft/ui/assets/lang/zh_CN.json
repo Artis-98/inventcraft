@@ -1,6 +1,7 @@
 {
 "name": "中文（简体）",
 "strings": {
+"%d object(s) of this file are not imported: they are made of other objects, and it has plain ones as well.": "此文件中有 %d 个对象未导入：它们由其他对象组成，而文件中也有简单对象。",
 "Click where it goes, as often as you like. Esc or a right click ends.": "单击要放置的位置，可多次放置。按 Esc 或单击右键结束。",
 "Placed. Click for one more; Esc or a right click ends.": "已放置。单击可再放一个；按 Esc 或单击右键结束。",
 "%d hole%s. Click the face for one more, a point to drill it or not, another face to start there.": "%d 个孔%.0s。单击该面再加一个，单击点可切换是否钻孔，单击其他面则在那里重新开始。",

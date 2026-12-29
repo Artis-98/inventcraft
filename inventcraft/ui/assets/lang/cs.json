@@ -1,6 +1,7 @@
 {
   "name": "Čeština",
   "strings": {
+"%d object(s) of this file are not imported: they are made of other objects, and it has plain ones as well.": "Objekty tohoto souboru, které se neimportují: %d. Jsou složené z jiných objektů a soubor obsahuje i jednoduché.",
 "Click where it goes, as often as you like. Esc or a right click ends.": "Klepněte tam, kam patří, kolikrát chcete. Esc nebo klepnutí pravým tlačítkem ukončí.",
 "Placed. Click for one more; Esc or a right click ends.": "Umístěno. Klepnutím přidáte další; Esc nebo klepnutí pravým tlačítkem ukončí.",
 "%d hole%s. Click the face for one more, a point to drill it or not, another face to start there.": "Díry: %d%.0s. Klepnutím na plochu přidáte další, na bod určíte, zda se vrtá, na jinou plochu začnete tam.",

@@ -1,6 +1,7 @@
 {
 "name": "Deutsch",
 "strings": {
+"%d object(s) of this file are not imported: they are made of other objects, and it has plain ones as well.": "%d Objekt(e) dieser Datei werden nicht importiert: Sie bestehen aus anderen Objekten, und die Datei enthält auch einfache.",
 "Click where it goes, as often as you like. Esc or a right click ends.": "Klicken Sie dorthin, wo es stehen soll, so oft Sie möchten. Esc oder ein Rechtsklick beendet.",
 "Placed. Click for one more; Esc or a right click ends.": "Platziert. Klicken Sie für ein weiteres; Esc oder ein Rechtsklick beendet.",
 "%d hole%s. Click the face for one more, a point to drill it or not, another face to start there.": "%d Bohrung(en)%.0s. Klicken Sie auf die Fläche für eine weitere, auf einen Punkt, um ihn zu bohren oder nicht, auf eine andere Fläche, um dort zu beginnen.",

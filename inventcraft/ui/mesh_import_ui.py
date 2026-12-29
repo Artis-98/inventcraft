@@ -105,6 +105,16 @@ class MeshImportDialog(QtWidgets.QDialog):
         sx, sy, sz = mesh.size()
         self.size_label = QtWidgets.QLabel()
         side.addWidget(self.size_label)
+        self.left_out = QtWidgets.QLabel()
+        self.left_out.setWordWrap(True)
+        self.left_out.setStyleSheet("color: %s;" % C.warn)
+        side.addWidget(self.left_out)
+        self.left_out.setVisible(bool(mesh.left_out))
+        if mesh.left_out:
+            self.left_out.setText(
+                "%d object(s) of this file are not imported: they are made "
+                "of other objects, and it has plain ones as well."
+                % mesh.left_out)
 
         side.addSpacing(8)
         side.addWidget(QtWidgets.QLabel("Quality"))

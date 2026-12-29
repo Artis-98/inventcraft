@@ -211,6 +211,15 @@ check("the slider down asks for fewer", 0 < dialog.target()
       < sphere.triangles, dialog.target())
 check("and says how many", "→" in dialog.count.text(),
       dialog.count.text())
+check("nothing was left out of it, and nothing says so",
+      dialog.left_out.isHidden())
+told = mesh_import_ui.MeshImportDialog(None, mixed, mi.read(mixed))
+check("a 3MF of both kinds: it says what does not come in",
+      not told.left_out.isHidden()
+      and told.left_out.text().startswith("1 object(s) of this file"),
+      told.left_out.text())
+told = mesh_import_ui.MeshImportDialog(None, many, mi.read(many))
+check("one read whole says nothing", told.left_out.isHidden())
 dialog.units.setCurrentIndex(1)
 check("centimetres scale it ten times", dialog.scale() == 10.0)
 

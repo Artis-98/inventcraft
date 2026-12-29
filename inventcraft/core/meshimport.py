@@ -41,6 +41,8 @@ class MeshError(Exception):
 class Mesh:
     vertices: np.ndarray            # (n, 3) float64
     faces: np.ndarray               # (m, 3) int64
+    # objects of the file that are not in it (_read_3mf), to be told of
+    left_out: int = 0
 
     @property
     def triangles(self) -> int:
@@ -169,9 +171,12 @@ def _read_3mf(path: str) -> Mesh:
         meshes[obj.get("id")] = (np.array(vs), np.array(ts, dtype=np.int64))
     items = [(i.get("objectid"), i.get("transform"))
              for i in root.iter(ns + "item")] or [(k, None) for k in meshes]
+    left_out = 0
     if any(oid in meshes for oid, _at in items):
         # a file that was read before objects made of others were: a part
-        # reads it again when opened, and has to get the body it had
+        # reads it again when opened, and has to get the body it had.  The
+        # import window says how many it leaves out
+        left_out = sum(1 for oid, _at in items if made_of.get(oid))
         made_of = {}
 
     def pieces(oid, transform, inside=()):
@@ -197,7 +202,9 @@ def _read_3mf(path: str) -> Mesh:
             base += len(v)
     if not all_v:
         raise MeshError("%s has no triangles in it" % os.path.basename(path))
-    return _clean(Mesh(np.vstack(all_v) * scale, np.vstack(all_f)))
+    out = _clean(Mesh(np.vstack(all_v) * scale, np.vstack(all_f)))
+    out.left_out = left_out
+    return out
 
 
 def read(path: str) -> Mesh:

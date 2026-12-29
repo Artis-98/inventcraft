@@ -1,6 +1,7 @@
 {
 "name": "Русский",
 "strings": {
+"%d object(s) of this file are not imported: they are made of other objects, and it has plain ones as well.": "Объекты этого файла, которые не импортируются: %d. Они составлены из других объектов, а в файле есть и простые.",
 "Click where it goes, as often as you like. Esc or a right click ends.": "Щёлкните там, где он должен стоять, сколько угодно раз. Esc или правая кнопка завершает.",
 "Placed. Click for one more; Esc or a right click ends.": "Размещено. Щёлкните, чтобы добавить ещё; Esc или правая кнопка завершает.",
 "%d hole%s. Click the face for one more, a point to drill it or not, another face to start there.": "Отверстий: %d%.0s. Щёлкните грань, чтобы добавить ещё одно, точку, чтобы сверлить её или нет, другую грань, чтобы начать там.",
