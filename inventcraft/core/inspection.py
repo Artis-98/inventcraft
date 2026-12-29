@@ -79,19 +79,27 @@ def closest(a, b) -> Optional[Tuple[float, Vec, Vec]]:
 
 
 def samples(shape, count: int = 400) -> np.ndarray:
-    """Points on a shape: its corners, points along its edges and the
-    nodes of its faces' mesh; what a farthest distance is looked for in."""
+    """Points on a shape: its corners, points along its curved edges and
+    the nodes of its faces' mesh; what a farthest distance is looked for
+    in."""
     from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.GeomAbs import GeomAbs_CurveType
     from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_VERTEX
+    from OCP.TopoDS import TopoDS
     pts: List[Vec] = []
     for v in kernel.explore(shape, TopAbs_VERTEX):
         pts.append(kernel.vertex_point(v))
     for e in kernel.explore(shape, TopAbs_EDGE):
         try:
-            c = BRepAdaptor_Curve(e)
+            c = BRepAdaptor_Curve(TopoDS.Edge_s(e))
+            if c.GetType() == GeomAbs_CurveType.GeomAbs_Line:
+                continue                # its corners are the furthest of it
+            # a round one is followed exactly from the nearest of these
+            steps = 8 if c.GetType() == GeomAbs_CurveType.GeomAbs_Circle \
+                else 64
             a, b = c.FirstParameter(), c.LastParameter()
-            for k in range(1, 16):
-                p = c.Value(a + (b - a) * k / 16.0)
+            for k in range(1, steps):
+                p = c.Value(a + (b - a) * k / steps)
                 pts.append((p.X(), p.Y(), p.Z()))
         except Exception:                               # noqa: BLE001
             pass
@@ -237,11 +245,96 @@ def _rims(shape) -> List[Tuple[Any, Any, float]]:
     return out
 
 
+def _whole_balls(shape) -> List[Tuple[Any, Any, float]]:
+    """(centre, None, radius) of the faces that go all round a ball."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_SurfaceType
+    from OCP.TopAbs import TopAbs_FACE
+    from OCP.TopoDS import TopoDS
+    out = []
+    for face in kernel.explore(shape, TopAbs_FACE):
+        skin = BRepAdaptor_Surface(TopoDS.Face_s(face))
+        if skin.GetType() != GeomAbs_SurfaceType.GeomAbs_Sphere:
+            continue
+        ball = skin.Sphere()
+        if abs(kernel.surface_area(face) / (
+                4.0 * math.pi * ball.Radius() ** 2) - 1.0) < 1e-6:
+            at = ball.Location()
+            out.append((np.array([at.X(), at.Y(), at.Z()]), None,
+                        ball.Radius()))
+    return out
+
+
+def _arcs(shape) -> List[Tuple[Any, Any, float, Any]]:
+    """(centre, direction, radius, how far round) of the round edges, that
+    last a pair of a direction to start from and an angle, None for a whole
+    circle."""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.GeomAbs import GeomAbs_CurveType
+    from OCP.TopAbs import TopAbs_EDGE
+    from OCP.TopoDS import TopoDS
+    out = []
+    for edge in kernel.explore(shape, TopAbs_EDGE):
+        curve = BRepAdaptor_Curve(TopoDS.Edge_s(edge))
+        if curve.GetType() != GeomAbs_CurveType.GeomAbs_Circle:
+            continue
+        c = curve.Circle()
+        at, way = c.Location(), c.Axis().Direction()
+        centre = np.array([at.X(), at.Y(), at.Z()])
+        turn = curve.LastParameter() - curve.FirstParameter()
+        first = curve.Value(curve.FirstParameter())
+        out.append((centre, np.array([way.X(), way.Y(), way.Z()]),
+                    c.Radius(), None if turn > 2.0 * math.pi - 1e-9 else (
+                        np.array([first.X(), first.Y(), first.Z()])
+                        - centre, turn)))
+    return out
+
+
+def _on_arc(arc, point) -> bool:
+    centre, way, _radius, part = arc
+    if part is None:
+        return True
+    start, turn = part
+    off = point - centre
+    angle = math.atan2(float(np.dot(np.cross(start, off), way)),
+                       float(np.dot(start, off))) % (2.0 * math.pi)
+    return angle <= turn + 1e-9
+
+
+def _farther(a, b, p, q):
+    """The two points tried that lie the furthest apart, moved on along
+    the round edges and balls they are on or near to where the distance is
+    truly the greatest: (distance, point, point)."""
+    p, q = np.asarray(p, float), np.asarray(q, float)
+    best = float(np.linalg.norm(p - q))
+    rounds = [_arcs(s) + [ball + (None,) for ball in _whole_balls(s)]
+              for s in (a, b)]
+    for _ in range(50):
+        was = best
+        for arc in rounds[1]:
+            spot = _across(arc[:3], p)
+            far = float(np.linalg.norm(p - spot))
+            if far > best and _on_arc(arc, spot):
+                best, q = far, spot
+        for arc in rounds[0]:
+            spot = _across(arc[:3], q)
+            far = float(np.linalg.norm(q - spot))
+            if far > best and _on_arc(arc, spot):
+                best, p = far, spot
+        if best - was < 1e-10:
+            break
+    return best, p, q
+
+
 def _across(rim, point):
-    """The point of a circle the furthest from another point."""
+    """The point of a circle, or of a ball, the furthest from another
+    point."""
     centre, way, radius = rim
     off = point - centre
-    off = off - np.dot(off, way) * way
+    if way is None:                     # a ball
+        way = np.array([0.0, 0.0, 1.0])
+    else:
+        off = off - np.dot(off, way) * way
     size = float(np.linalg.norm(off))
     if size < 1e-9:                     # over the middle: any will do
         off = np.cross(way, [1.0, 0.0, 0.0] if abs(way[0]) < 0.9
@@ -332,10 +425,19 @@ def named(a, b, farthest: bool = True) -> Dict[str, Any]:
         out["what"] = "point to point"
     if farthest:
         pa, pb = samples(a), samples(b)
-        d = np.linalg.norm(pa[:, None, :] - pb[None, :, :], axis=2)
-        i, j = np.unravel_index(int(np.argmax(d)), d.shape)
-        out["max"] = {"distance": float(d[i, j]), "from": tuple(pa[i]),
-                      "to": tuple(pb[j])}
+        far, p, q = -1.0, pa[0], pb[0]
+        for k in range(0, len(pa), 256):        # a few at a time, for room
+            d = np.linalg.norm(pa[k:k + 256, None, :] - pb[None, :, :],
+                               axis=2)
+            i, j = np.unravel_index(int(np.argmax(d)), d.shape)
+            if d[i, j] > far:
+                far, p, q = float(d[i, j]), pa[k + i], pb[j]
+        try:
+            far, p, q = _farther(a, b, p, q)
+        except Exception:                               # noqa: BLE001
+            pass
+        out["max"] = {"distance": float(far),
+                      "from": tuple(map(float, p)), "to": tuple(map(float, q))}
         round_ = _farthest_round(a, b)
         if round_ is not None and round_[0] > out["max"]["distance"]:
             out["max"] = {"distance": round_[0], "from": tuple(round_[1]),
