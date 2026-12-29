@@ -2196,6 +2196,8 @@ def constrain(a: str, b: str, doc: str = "", kind: str = "mate",
     tangent (a round face touching a flat or round one), angle (degrees
     between two directions), parallel. offset is a distance in mm (or an
     expression over the assembly's parameters); angle is for kind angle.
+    flush: b stands offset along a's normal, so name the fixed face as a,
+    or use a minus; mate: offset is the gap, whichever comes first.
     An angle alone is 0..180 either way round. For anything that turns
     (a wheel, a crank, a gear) add about, an axis on a, square to it:
     a="Base:1/origin.XZ", b="Wheel:1/origin.XZ", about="Base:1/origin.Z"
