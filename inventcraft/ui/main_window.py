@@ -4818,12 +4818,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.rebuild()
         self._sync_sheet_tab(show=True)
         self._update_title()
-        self.status_message.setStyleSheet("")
-        self.status_message.setText(
-            "Converted to sheet metal, %s thick: Sheet Metal Defaults "
-            "change it." % unitlib.length_text(
+        self._converted_said = "Converted to sheet metal, %s thick: Sheet " \
+            "Metal Defaults change it." % unitlib.length_text(
                 self.document.parameter_scope().get("Thickness", 0.0),
-                self.document.units))
+                self.document.units)
+        self.status_message.setStyleSheet("")
+        self.status_message.setText(self._converted_said)
 
     def convert_to_standard(self) -> None:
         from ..core import sheetmetal
@@ -4848,6 +4848,11 @@ class MainWindow(QtWidgets.QMainWindow):
         if dialog.exec() == QtWidgets.QDialog.Accepted:
             self.rebuild()
             self._update_title()
+            if self.status_message.text() == self._converted_said:
+                self.status_message.setText("")     # another thickness now
+
+    # what the status line said of the sheet a part was made into
+    _converted_said = "Converted"
 
     # -- the flat pattern, as its own environment ------------------------
 

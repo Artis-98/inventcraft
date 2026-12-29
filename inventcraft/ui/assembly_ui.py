@@ -1314,6 +1314,9 @@ class AssemblyController(QtCore.QObject):
         self.host.status_message.setStyleSheet("")
         self.host.status_message.setText(said)
 
+    # what the status line said of the components placed last
+    _placed_said = "Placed"
+
     def resolve(self) -> AssemblyReport:
         """Solve again and move what moved, without reloading or redrawing.
 
@@ -1325,6 +1328,9 @@ class AssemblyController(QtCore.QObject):
         picture cannot simply be shifted into line - something not drawn
         yet, or drawn that should not be - it does the full rebuild.
         """
+        if self.host.status_message.text() == self._placed_said:
+            # they are being tied together: that line has had its day
+            self.host.status_message.setText("")
         doc = self.document
         if doc is None:
             return AssemblyReport()
@@ -2696,6 +2702,7 @@ class AssemblyController(QtCore.QObject):
                 if len(doc.occurrences) == len(arrivals)
                 else "Use Constrain to tie them together.")
         self.host.status_message.setText(said)
+        self._placed_said = said
         if report.missing:
             QtWidgets.QMessageBox.warning(self.host, "Place Component",
                                           report.message)
@@ -3986,9 +3993,9 @@ class AssemblyController(QtCore.QObject):
         self.browser.select_occurrences([o.id for o in arrivals])
         self._occurrence_selected(arrivals[0].id)
         self.host.status_message.setStyleSheet("")
-        self.host.status_message.setText(
-            "Placed %d component(s). %s" % (
-                len(arrivals), "Use Constrain to tie them together."))
+        self._placed_said = "Placed %d component(s). %s" % (
+            len(arrivals), "Use Constrain to tie them together.")
+        self.host.status_message.setText(self._placed_said)
 
     def save_and_replace(self, occurrence_id: Optional[int] = None) -> None:
         """Save a component's file under a new name and point it at that.

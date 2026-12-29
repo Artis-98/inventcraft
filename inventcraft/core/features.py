@@ -6038,8 +6038,9 @@ class SheetFaceFeature(Feature):
         ctx.apply(tool, JOIN, self.id, targets=self.solids)
 
     def summary(self) -> str:
-        return "%s: %s thick, %s" % (self.name, self.thickness,
-                                     self.output_summary())
+        thick = "as thick as the sheet" if self.thickness == "Thickness" \
+            else "%s thick" % self.thickness
+        return "%s: %s, %s" % (self.name, thick, self.output_summary())
 
     def field_dict(self) -> Dict[str, Any]:
         return {"sketch_id": self.sketch_id,
