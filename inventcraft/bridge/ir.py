@@ -108,14 +108,13 @@ DESCRIPTIONS = {
                       "0.05 after a tangent patch.",
     "convert_mesh": "Convert Mesh: the round holes and posts of an imported "
                     "STL, OBJ or 3MF made truly round, after its import op "
-                    "(as a solid, not mesh_only). A ring of 12 corners or "
-                    "more, even within tolerance (0.01 mm) and square "
-                    "between two flat faces, becomes a cylinder that can "
-                    "be measured, drilled wider, chamfered or threaded; "
-                    "the rest of the body is not touched. Chamfered, "
-                    "countersunk, sloping and crossing holes, drill tips "
-                    "and rounded edges keep their facets, and so does a "
-                    "part lying askew in the file. notes says how many "
+                    "(as a solid, not mesh_only). With recognition 1, a "
+                    "regular ring of 12 corners or more within tolerance "
+                    "(default 0.01 mm) can become a cylinder even on a "
+                    "rotated part. A straight bore can include a verified "
+                    "chamfer or countersink. Uncertain shapes keep their "
+                    "facets. An unknown recognition number leaves the mesh "
+                    "unchanged and reports an error. notes says how many "
                     "were made round.",
     "surface_ruled": "A strip straight out from edges by distance: kind "
                      "normal or tangent to the face beside them, or along "
@@ -663,7 +662,9 @@ def to_ir(document, feature_ids: Optional[List[int]] = None,
                     and d.get("scope") == "body":
                 continue        # left from before; named, they would count
             value = d[name]
-            if kind != "sketch" and name in dflt and dflt[name] == value:
+            # Keep the algorithm explicit even if the default changes later.
+            if (kind != "sketch" and name in dflt and dflt[name] == value
+                    and (f.type_name, name) != ("convert_mesh", "recognition")):
                 continue
             if kind == "feature":
                 value = ref(value) if value else value

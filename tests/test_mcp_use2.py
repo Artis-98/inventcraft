@@ -89,6 +89,12 @@ DOC = new()
 out = build(DOC, imported(MESH), {"op": "convert_mesh", "name": "Round"})
 check("the answer says how many were made round", any(
     "2 holes and 0 posts made round" in n for n in out.get("notes", [])), out)
+ops = ir.to_ir(host.workspace.get(DOC).document)
+check("the recognition algorithm is described and pinned",
+      "recognition" in about["description"] and ops[-1].get("recognition") == 1, ops)
+replay = build(new(), *ops)
+check("a replay rebuilds the two round holes", any(
+    "2 holes and 0 posts made round" in n for n in replay.get("notes", [])), replay)
 out = build(DOC, {"op": "convert_mesh"})
 check("a second time: they are round already", "already" in said(out), out)
 DOC, _out = plate()
@@ -101,8 +107,8 @@ DOC, _out = plate({"op": "sketch", "id": "p", "plane": "XY",
                    "through": True})
 DOC2 = new()
 out = build(DOC2, imported(mesh_of(DOC, "csk.stl")), {"op": "convert_mesh"})
-check("a countersunk hole: seen, and why it stays", "round edge" in said(out)
-      and "chamfered" in said(out), out)
+check("a verified countersink is made round", any(
+    "1 hole and 0 posts made round" in n for n in out.get("notes", [])), out)
 
 print("a hole mirrored")
 POINT = {"op": "sketch", "id": "p", "plane": "XY",
