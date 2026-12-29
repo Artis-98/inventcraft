@@ -7,6 +7,7 @@ slider, and what looks wrong listed underneath.
 """
 from __future__ import annotations
 
+import math
 import os
 from typing import Optional
 
@@ -61,12 +62,27 @@ class Plot(QtWidgets.QWidget):
             p.setPen(QtGui.QPen(QtGui.QColor(C.border), 1))
             p.drawRect(QtCore.QRectF(at(0, self.table[1]),
                                      at(self.table[0], 0)))
-        index, here = self.sim.position_at(self.t)
+        index, fraction = self.sim.progress_at(self.t)
+        here = self.sim.moves[index].point(fraction)
         ahead = QtGui.QPen(QtGui.QColor(C.text_dim), 1)
         ahead.setCosmetic(True)
         rapid = QtGui.QPen(QtGui.QColor("#9aa3ad"), 1, QtCore.Qt.DashLine)
         done = QtGui.QPen(QtGui.QColor("#3b82d6"), 2)
         for i, mv in enumerate(self.sim.moves):
+            if mv.center:
+                x, y = mv.center
+                r = mv.radius
+                box = QtCore.QRectF(at(x - r, y + r), at(x + r, y - r))
+                start = round(math.degrees(mv.angle) * 16)
+                span = round(math.degrees(mv.sweep) * 16)
+                painted = span if i < index else 0
+                if i == index:
+                    painted = round(span * fraction)
+                p.setPen(done)
+                p.drawArc(box, start, painted)
+                p.setPen(ahead)
+                p.drawArc(box, start + painted, span - painted)
+                continue
             if mv.start[:2] == mv.end[:2]:
                 continue
             a, b = at(*mv.start[:2]), at(*mv.end[:2])
