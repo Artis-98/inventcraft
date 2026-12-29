@@ -1639,6 +1639,10 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
                     where = job.gap_words(held, sid) if held else []
                     if where:
                         said += ": " + "; ".join(where[:4])
+                failed = d.feature(new_errors[0][0])
+                if getattr(failed, "type_name", "") == "convert_mesh":
+                    got["hints"] = got["hints"] \
+                        or misses.why_not_round(d, failed)
                 raise BridgeError(
                     "FEATURE_FAILED", said, got["hints"],
                     **({"largest_mm": round(fits, 6)} if fits else {}))
@@ -1707,6 +1711,7 @@ def build(ws: Workspace, ops: List[Dict[str, Any]], doc: str = "",
                    if text != known_lost.get(fid)]
         strays += misses.stray_parameters(d, known_names)
         strays += misses.left_out(d, made)
+        job.notes.extend(misses.made_round(d, made))
         if after["volume"] < before["volume"]:
             strays += misses.came_apart(known_pieces, misses.pieces_of(d))
     if (strays or job.warnings) and tell:
