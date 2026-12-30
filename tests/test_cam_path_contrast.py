@@ -1,4 +1,4 @@
-"""The toolpath can be seen on a sheet in every scheme, and changes with it."""
+"""The toolpath and the saw cuts can be seen on a sheet in every scheme, and changes with it."""
 import os
 import sys
 import tempfile
@@ -76,6 +76,8 @@ win = MainWindow()
 win.show()
 assert win.open_path(sheet)
 app.processEvents()
+# a straight cut, edge to edge, as a nest leaves them
+win.cam.sheets[win.cam.current].cuts = [(0.0, 100.0, 1500.0, 100.0)]
 view, put = win.viewport, win.viewport.draw_shape
 used = []
 
@@ -95,19 +97,20 @@ for name in theme.THEMES:
     app.processEvents()
     path = {c for c, w in used if w == 2.2}
     lead = {c for c, w in used if w == 2.0}
-    assert len(path) == 1 and len(lead) == 1, (name, used)
-    path, lead = path.pop(), lead.pop()
+    saw = {c for c, w in used if w == 1.4}
+    assert len(path) == len(lead) == len(saw) == 1, (name, used)
+    path, lead, saw = path.pop(), lead.pop(), saw.pop()
     paths[name] = path
     if theme.is_dark():
-        assert (path, lead) == ("#ffb648", "#69c26b"), name
+        assert (path, lead, saw) == ("#ffb648", "#69c26b", "#4da3d9"), name
         continue
-    for line in (path, lead):
+    for line in (path, lead, saw):
         for back in (C.bg_top, C.bg_bottom):
             assert contrast(line, back) >= 3, (
                 name, line, round(contrast(line, back), 2))
         for other in (C.highlight, C.preselect, C.error, SHEET, PART):
             assert apart(line, other) >= 20, (name, line, other)
-    assert apart(path, lead) >= 20
+    assert min(apart(path, lead), apart(path, saw), apart(lead, saw)) >= 20
     print("PASS", name, flush=True)
 assert len(set(paths.values())) == 2
 print("PASS the lines follow the scheme on an open sheet", flush=True)

@@ -31,19 +31,21 @@ from .widgets import ExpressionEdit, FormRows, SelectionField
 # or there is no way to see the compensation
 PATH_COLOUR = "#ffb648"
 LEAD_COLOUR = "#69c26b"
-# in the light schemes, where those two all but vanish: what the screen
-# shows is this orange and this green, 3 to 1 on any of their backdrops
+CUT_COLOUR = "#4da3d9"                  # straight cuts, edge to edge
+# in the light schemes, where those three all but vanish: what the screen
+# shows is this orange, green and blue, 3 to 1 on any of their backdrops
 PATH_ON_LIGHT = theme._screen("#994700")
 LEAD_ON_LIGHT = theme._screen("#1f6b2a")
-CUT_COLOUR = "#4da3d9"                  # straight cuts, edge to edge
+CUT_ON_LIGHT = theme._screen("#0f4a86")
 PART_COLOUR = "#7f8894"
 SHEET_COLOUR = "#4a525b"
 
 
-def path_colours() -> Tuple[str, str]:
-    """The toolpath's colour and its lead-ins', for the scheme in use."""
-    return ((PATH_COLOUR, LEAD_COLOUR) if theme.is_dark()
-            else (PATH_ON_LIGHT, LEAD_ON_LIGHT))
+def path_colours() -> Tuple[str, str, str]:
+    """The colours of the toolpath, its lead-ins and the straight cuts,
+    for the scheme in use."""
+    return ((PATH_COLOUR, LEAD_COLOUR, CUT_COLOUR) if theme.is_dark()
+            else (PATH_ON_LIGHT, LEAD_ON_LIGHT, CUT_ON_LIGHT))
 
 
 def sheet_errors(doc: CamDocument):
@@ -656,7 +658,7 @@ class CamController(QtCore.QObject):
         if any(cuts):
             self.viewport.draw_shape(
                 kernel.compound([c for c in cuts if c is not None]),
-                CUT_COLOUR, 1.4, dashed=True)
+                path_colours()[2], 1.4, dashed=True)
 
         if self.show_paths:
             self._draw_toolpath(doc)
@@ -665,7 +667,7 @@ class CamController(QtCore.QObject):
         self.viewport.redraw()
 
     def _draw_toolpath(self, doc: CamDocument) -> None:
-        path_colour, lead_colour = path_colours()
+        path_colour, lead_colour, _saw = path_colours()
         for cut in doc.last_report.toolpath.passes:
             if cut.error or cut.wire is None:
                 continue
