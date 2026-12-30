@@ -202,6 +202,11 @@ def _definition(feature: Feature, scope: Dict[str, float],
         # allowed on its own or not: trusting it later must build it again
         from .rules import code_trusted
         extra = ("code trusted", code_trusted(feature.source))
+    if feature.type_name == "extrude" and feature.thin_version == 1 \
+            and (feature.thin or feature.fit not in ("0", "")):
+        # a body 0.6.9 kept in the file is not taken as it is: it would
+        # come without the word that its wall or fit was built differently
+        extra = "compared with an older wall"
     return json.dumps(data, sort_keys=True, default=str) + repr(values) + \
         repr(extra)
 
