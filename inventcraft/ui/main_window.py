@@ -5106,6 +5106,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.viewport.sync_cube_size()
         if self.editor.active:
             self.editor.render()
+        if self.in_cam:
+            self.cam_ui.draw()          # its lines go by the scheme
         self.viewport.redraw()
 
     def _sync_file_menu(self) -> None:
