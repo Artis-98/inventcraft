@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import os
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -22,7 +22,7 @@ from ..core import (cam as camcore, fileformat, kernel, sheet as sheetlib,
 from ..core.cam import CamDocument, CamReport, PlacedPart
 from ..core.dxf import DXF_FILTER
 from ..core.toolpath import INSIDE, OUTSIDE, SIDE_LABELS
-from . import icons
+from . import icons, theme
 from .cam_browser import CamBrowser
 from .theme import C
 from .widgets import ExpressionEdit, FormRows, SelectionField
@@ -32,9 +32,20 @@ from .widgets import ExpressionEdit, FormRows, SelectionField
 PATH_COLOUR = "#ffb648"
 LEAD_COLOUR = "#69c26b"
 CUT_COLOUR = "#4da3d9"                  # straight cuts, edge to edge
+# in the light schemes, where those three all but vanish: what the screen
+# shows is this orange, green and blue, 3 to 1 on any of their backdrops
+PATH_ON_LIGHT = theme._screen("#994700")
+LEAD_ON_LIGHT = theme._screen("#1f6b2a")
+CUT_ON_LIGHT = theme._screen("#0f4a86")
 PART_COLOUR = "#7f8894"
 SHEET_COLOUR = "#4a525b"
-ERROR_COLOUR = C.error
+
+
+def path_colours() -> Tuple[str, str, str]:
+    """The colours of the toolpath, its lead-ins and the straight cuts,
+    for the scheme in use."""
+    return ((PATH_COLOUR, LEAD_COLOUR, CUT_COLOUR) if theme.is_dark()
+            else (PATH_ON_LIGHT, LEAD_ON_LIGHT, CUT_ON_LIGHT))
 
 
 def sheet_errors(doc: CamDocument):
@@ -627,7 +638,7 @@ class CamController(QtCore.QObject):
             items.append({
                 "id": placed.id,
                 "shape": kernel.compound(wires),
-                "colour": ERROR_COLOUR if placed.error else PART_COLOUR,
+                "colour": C.error if placed.error else PART_COLOUR,
                 "wire": True,
                 "highlight": placed.id in selected,
             })
@@ -647,7 +658,7 @@ class CamController(QtCore.QObject):
         if any(cuts):
             self.viewport.draw_shape(
                 kernel.compound([c for c in cuts if c is not None]),
-                CUT_COLOUR, 1.4, dashed=True)
+                path_colours()[2], 1.4, dashed=True)
 
         if self.show_paths:
             self._draw_toolpath(doc)
@@ -656,13 +667,14 @@ class CamController(QtCore.QObject):
         self.viewport.redraw()
 
     def _draw_toolpath(self, doc: CamDocument) -> None:
+        path_colour, lead_colour, _saw = path_colours()
         for cut in doc.last_report.toolpath.passes:
             if cut.error or cut.wire is None:
                 continue
-            self.viewport.draw_shape(cut.wire, PATH_COLOUR, 2.2)
+            self.viewport.draw_shape(cut.wire, path_colour, 2.2)
             for lead in (cut.lead_in, cut.lead_out):
                 if lead is not None:
-                    self.viewport.draw_shape(lead, LEAD_COLOUR, 2.0,
+                    self.viewport.draw_shape(lead, lead_colour, 2.0,
                                              dashed=True)
 
     def _draw_single_part(self, keep_camera: bool) -> None:
