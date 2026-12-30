@@ -370,6 +370,8 @@ def toolpath_to_dxf(report, path: str,
     plane = STANDARD_PLANES["XY"]
     document = DxfDocument()
 
+    if getattr(report, "lead_error", ""):
+        raise KernelError(report.lead_error)
     for cut in sorted(report.cuts, key=lambda c: c.order):
         layer = "CUT_%s" % ("OUTER" if cut.outer else "INNER")
         for edge in cut.edges():

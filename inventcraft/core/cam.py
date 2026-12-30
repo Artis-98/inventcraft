@@ -407,6 +407,8 @@ class CamDocument:
 
     def _write_gcode(self, report: ToolpathReport, path: str, force: bool) -> str:
         from . import gcode
+        if report.lead_error:
+            raise FileFormatError(report.lead_error)
         if not report.cuts:
             raise FileFormatError("there is no toolpath to write - lay out "
                                   "at least one part that generates a cut")
@@ -624,7 +626,8 @@ class CamDocument:
                     position=(p.position[0], p.position[1]),
                     rotation=p.rotation, mirror=p.mirror, sides=dict(p.sides))
                 for p in self.on_sheet() if p.profile is not None]
-        report = toolpath.generate(jobs, self.tool(), self.stock(), self.leads())
+        lead = _number(self.lead_length, self.scope(), float("nan"))
+        report = toolpath.generate(jobs, self.tool(), self.stock(), lead)
         # A failed part never reaches generate(). Keep it in the export
         # checks so writing only the remaining cuts needs explicit consent.
         for part in self.on_sheet():
@@ -633,6 +636,9 @@ class CamDocument:
                 if part.label not in error:
                     error = "%s: %s" % (part.label, error)
                 report.errors.append(error)
+                if lead and not report.lead_error:
+                    report.lead_error = "Cannot check lead clearance: " + error
+                    report.errors.append(report.lead_error)
         return report
 
     def _resolve_cut_face(self, placed: PlacedPart, report: CamReport) -> None:
@@ -1064,6 +1070,8 @@ class CamDocument:
 
     def _write_dxf(self, report: ToolpathReport, path: str, force: bool) -> str:
         from . import dxf
+        if report.lead_error:
+            raise FileFormatError(report.lead_error)
         if not report.cuts:
             raise FileFormatError(
                 "there is no toolpath to export - lay out at least one part "
@@ -1147,6 +1155,9 @@ class CamDocument:
                    ) -> List[str]:
         """Preflight the whole batch. A later I/O failure can still interrupt it."""
         reports = self.all_toolpaths()
+        for number, report in enumerate(reports, 1):
+            if report.lead_error:
+                raise FileFormatError("Sheet %d: %s" % (number, report.lead_error))
         targets = [self.sheet_file(path, i) for i in range(len(reports))]
         if kind == "dxf":
             # DxfDocument.save adds the extension after sheet numbering.

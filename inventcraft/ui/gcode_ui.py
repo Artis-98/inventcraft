@@ -211,6 +211,9 @@ def write_gcode(controller) -> Optional[str]:
     host = controller.host
     from .cam_ui import may_write, sheet_errors
     errors, cuts = sheet_errors(doc)
+    if errors and not cuts:
+        QtWidgets.QMessageBox.warning(host, "Write G-code", errors[0])
+        return None
     if not cuts:
         QtWidgets.QMessageBox.information(
             host, "Write G-code",

@@ -254,6 +254,8 @@ def _header(name: str, process: Process) -> List[str]:
 
 def plasma(report, process: Process, name: str = "InventCraft") -> str:
     """Pierce-and-cut program with M3/M5 switching."""
+    if getattr(report, "lead_error", ""):
+        raise ValueError(report.lead_error)
     tool = "jet" if process.kind == WATERJET else "torch"
     lines = _header(name, process)
     lines.append("G0 Z%s" % _f(process.safe_z))
@@ -281,6 +283,8 @@ def milling(report, process: Process, thickness: float,
             name: str = "InventCraft", through: float = 0.2) -> str:
     """The cuts with the spindle, a light pass at a time down to just
     through the sheet (``through`` mm past it)."""
+    if getattr(report, "lead_error", ""):
+        raise ValueError(report.lead_error)
     depth = thickness + through
     step = process.step_down if process.step_down > 0 else depth
     levels = []
