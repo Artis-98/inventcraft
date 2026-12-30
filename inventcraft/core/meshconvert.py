@@ -501,6 +501,25 @@ def _looks_round(body: _Body, tolerance: float) -> int:
                if _ring(body, loop, normal, tolerance, 8) is not None)
 
 
+def _large_faces_first(solid):
+    """Reorder a private copy without changing any face or orientation."""
+    from OCP.BRep import BRep_Builder, BRep_Tool
+    from OCP.TopoDS import TopoDS_Shell, TopoDS_Solid
+
+    builder = BRep_Builder()
+    shell = TopoDS_Shell()
+    builder.MakeShell(shell)
+    for face in sorted(kernel.faces(solid), key=kernel.surface_area, reverse=True):
+        builder.Add(shell, face)
+    if not BRep_Tool.IsClosed_s(shell):
+        raise kernel.KernelError("the reordered shell is open")
+    shell.Closed(True)
+    result = TopoDS_Solid()
+    builder.MakeSolid(result)
+    builder.Add(result, shell)
+    return result
+
+
 def convert(solid, tolerance: float = 0.01) -> Tuple[Any, List[Round], int]:
     """The solid with its round holes and posts made round, which those
     are, and how many more rings it has that kept their facets."""
@@ -524,22 +543,34 @@ def convert(solid, tolerance: float = 0.01) -> Tuple[Any, List[Round], int]:
         from OCP.ShapeFix import ShapeFix_ShapeTolerance
         from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
         precision = min(tolerance, 2e-4)
+        # Unification takes its plane from a seed face. On a skinny STL
+        # triangle coordinate rounding can tilt that plane considerably.
+        # If the merge fails validation, retry with broad faces first.
+        for reorder in (False, True):
+            try:
+                copy = BRepBuilderAPI_Copy(solid).Shape()
+                if reorder:
+                    copy = _large_faces_first(copy)
+                ShapeFix_ShapeTolerance().LimitTolerance(copy, precision, 0.)
+                merge = ShapeUpgrade_UnifySameDomain(copy, True, True, False)
+                merge.SetAngularTolerance(1e-4)
+                merge.SetLinearTolerance(precision)
+                merge.Build()
+                unified = merge.Shape()
+                if _sound(unified, volume):
+                    break
+            except Exception:  # an unsuccessful merge leaves the import alone
+                continue
+        else:
+            return solid, [], rings
         try:
-            copy = BRepBuilderAPI_Copy(solid).Shape()
-            ShapeFix_ShapeTolerance().LimitTolerance(copy, precision, 0.)
-            merge = ShapeUpgrade_UnifySameDomain(copy, True, True, False)
-            merge.SetAngularTolerance(1e-4)
-            merge.SetLinearTolerance(precision)
-            merge.Build()
-            unified = merge.Shape()
-            if _sound(unified, volume):
-                clean = _Body(unified, precision)
-                rings = max(rings, _looks_round(clean, tolerance))
-                rounds = _find(clean, tolerance)
-                made = _good(clean, rounds, volume) if rounds else None
-                if made:
-                    return made[0], made[1], rings - 2 * len(made[1])
-        except Exception:  # an unsuccessful repair leaves the import alone
+            clean = _Body(unified, precision)
+            rings = max(rings, _looks_round(clean, tolerance))
+            rounds = _find(clean, tolerance)
+            made = _good(clean, rounds, volume) if rounds else None
+            if made:
+                return made[0], made[1], rings - 2 * len(made[1])
+        except Exception:
             pass
     return solid, [], rings
 

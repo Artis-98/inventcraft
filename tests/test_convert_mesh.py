@@ -125,6 +125,20 @@ for tilt, axis, angle, tolerance in (
           len(kernel.faces(raw)) == len(kernel.faces(trial.shape))
           and abs(kernel.volume(raw) - kernel.volume(trial.shape)) < 1e-9)
 
+# Same binary STL at 44 degrees, same triangles in reverse file order.
+# A narrow triangle used as the reference plane can spoil the volume.
+with open(os.path.join(folder, "tilt.stl"), "rb") as stream:
+    data = stream.read()
+reverse = os.path.join(folder, "reverse.stl")
+with open(reverse, "wb") as stream:
+    stream.write(data[:84])
+    for end in range(len(data), 84, -50):
+        stream.write(data[end - 50:end])
+trial, step, raw = imported(reverse)
+check("44 degrees with reversed STL records", step.done == (4, 1, 0)
+      and meshconvert._sound(trial.shape, kernel.volume(true)),
+      (step.done, step.error, kernel.volume(trial.shape)))
+
 for radius, depth, tilt in ((6, 3, 0), (4, 1, 31), (6, 3.45, 56)):
     sink = cut(box(), cylinder(3, 10, 20, 20, 0),
                kernel.cone(3, radius, depth, (20, 20, 10 - depth), Z))
