@@ -1382,9 +1382,23 @@ class Document:
         if step.thin_version != 1 or not (step.thin or step.fit not in ("0", "")):
             return []
         at = next((i for i, f in enumerate(self.features) if f is step), None)
-        if at is None:
+        if at is None or self._wall_stays(step, at):
             return []
         return [f for f in self.features[at + 1:] if naming.has_picks(f.to_dict())]
+
+    def _wall_stays(self, step, at) -> bool:
+        """Whether the last build found this older wall or fit the same as
+        it is made now: then no pick on it moves. A step that was not
+        built, or failed, is not known to."""
+        report = self.last_report
+        if (report is None or at >= report.feature_count or step.error
+                or step.suppressed or step.suppress_if):
+            return False
+        others = tuple(f.name + ": " for f in self.features
+                       if f is not step and f.name != step.name)
+        return not any("was built differently by an older version" in w
+                       and not w.startswith(others)
+                       for w in report.warnings)
 
     def _wall_warnings(self, report):
         for step in self.features:
