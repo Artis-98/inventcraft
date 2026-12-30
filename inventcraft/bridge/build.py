@@ -90,6 +90,7 @@ class Build:
         self.entry = entry
         self.doc: Document = entry.document
         self.names: Dict[str, int] = {}
+        self.stored_sketches = set()
         self.sketch_names: Dict[int, Dict[str, Any]] = {
             k: dict(v) for k, v in entry.sketch_names.items()}
         self.created: List[Dict[str, Any]] = []
@@ -936,6 +937,15 @@ class Build:
             data["full_circle"] = False         # an angle asked for is used
         if type_name == "hole" and "process" not in spec:
             data["process"] = "auto"            # printed, or a metal drilled
+        # Before versioning, read_ir emitted named operations with model
+        # parameter names or a reference to a serialized sketch. Only that
+        # old form is replayed as legacy. An explicit revision always wins.
+        if (type_name == "extrude" and "thin_version" not in spec
+                and (data.get("thin") or data.get("fit") not in (None, "", "0"))
+                and "id" in spec and "name" in spec
+                and ("param_names" in spec or
+                     data.get("sketch_id") in self.stored_sketches)):
+            data["thin_version"] = 1
         feature = Feature.from_dict(data)
         feature.id = 0
         sugar = getattr(self, "sugar_%s" % type_name, None)
@@ -951,6 +961,8 @@ class Build:
         self._say_overlap(spec, feature)
         if isinstance(feature, SketchFeature):
             feature.sketch.name = feature.name
+            if isinstance(spec.get("sketch"), dict):
+                self.stored_sketches.add(feature.id)
             pending = getattr(feature, "_names", None)
             if pending is not None:
                 self.sketch_names[feature.id] = pending

@@ -37,7 +37,10 @@ DESCRIPTIONS = {
     "sketch": "A 2D sketch on a plane or a flat face: entities, "
               "constraints and dimensions, solved by the core solver.",
     "extrude": "A sketch's regions pushed along the sketch normal: join, "
-               "cut, intersect or a new solid.",
+               "cut, intersect or a new solid. New walls and fits use "
+               "thin_version 2. Unversioned read_ir recipes with named "
+               "parameters or stored sketches retain 1. Set thin_version "
+               "explicitly to 1 in old handwritten scripts to keep their geometry.",
     "revolve": "A sketch's regions turned about an axis: extent angle "
                "(one way), symmetric (half each way) or asymmetric (angle "
                "one way, angle2 the other).",

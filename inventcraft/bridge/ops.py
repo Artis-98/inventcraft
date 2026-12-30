@@ -196,14 +196,23 @@ def new_document(ws: Workspace, type: str = "part", units: str = "mm",
             "units": _units(entry), "up": str(up).upper()}
 
 
+def _part_warnings(entry: Entry) -> List[str]:
+    if entry.doc_type != "part":
+        return []
+    report = getattr(entry.document, "last_report", None)
+    return list(getattr(report, "warnings", ()))
+
+
 @op
 def open_document(ws: Workspace, path: str) -> Dict[str, Any]:
     path = _absolute(path, "open_document")
     held = ws.by_path(path)
     if held is not None:
         ws.active = held.handle
+        warnings = _part_warnings(held)
         return {"doc": held.handle, "revision": held.revision,
-                "already_open": True, "type": held.doc_type}
+                "already_open": True, "type": held.doc_type,
+                **({"warnings": warnings} if warnings else {})}
     if not os.path.exists(path):
         raise BridgeError("NOT_FOUND", "no such file: %s" % path)
     from ..core import meshimport, plugins, stepimport
@@ -240,9 +249,9 @@ def open_document(ws: Workspace, path: str) -> Dict[str, Any]:
     if report is not None and getattr(report, "errors", None):
         out["rebuild_errors"] = [{"feature": fid, "error": msg}
                                  for fid, msg in report.errors]
-    broken = _link_trouble(entry)
-    if broken:
-        out["warnings"] = broken
+    warnings = _link_trouble(entry) + _part_warnings(entry)
+    if warnings:
+        out["warnings"] = warnings
     return out
 
 
