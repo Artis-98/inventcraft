@@ -1114,7 +1114,30 @@ def distance(one: Sequence[np.ndarray], two: Sequence[np.ndarray]) -> float:
                      / np.maximum((way ** 2).sum(axis=1), 1e-30)), 0.0, 1.0)
         near = q0[None] + k[..., None] * way[None]
         return float(np.sqrt(((p[:, None, :] - near) ** 2).sum(axis=2).min()))
-    return min(to_sides(a0, b0, b1), to_sides(b0, a0, a1))
+    apart = min(to_sides(a0, b0, b1), to_sides(b0, a0, a1))
+    # Aligned edges can hide overlap: no edges cross strictly and neither
+    # interior sample has to lie inside the other part. Resolve contact
+    # using separating axes on the actual material, excluding the holes.
+    if apart <= 1e-4 and _shared_material(one, two):
+        return -1.0
+    return apart
+
+
+def _shared_material(one, two):
+    def pieces(rings):
+        return convex_pieces([[tuple(p) for p in r] for r in rings])
+
+    def separated(a, b):
+        # Convex pieces are anticlockwise. Contact on a supporting line
+        # is legal, with the same numerical allowance as for crossings.
+        sides = np.roll(a, -1, axis=0) - a
+        normals = np.column_stack((sides[:, 1], -sides[:, 0]))
+        limits = (normals * a).sum(axis=1) - 1e-4 * np.linalg.norm(sides, axis=1)
+        return bool(((normals @ b.T).min(axis=1) >= limits).any())
+
+    left, right = pieces(one), pieces(two)
+    return any(not separated(a, b) and not separated(b, a)
+               for a in left for b in right)
 
 
 def _inner(rings: Sequence[np.ndarray]) -> np.ndarray:
