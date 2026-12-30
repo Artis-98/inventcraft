@@ -420,6 +420,10 @@ def kinds(type_name: str) -> Dict[str, str]:
 def defaults(type_name: str) -> Dict[str, Any]:
     inst = FEATURE_TYPES[type_name]()
     d = inst.to_dict()
+    # Plain extrusions omit this on disk. Absence means legacy to the
+    # file reader, but a new bridge operation uses today's algorithm.
+    if type_name == "extrude":
+        d["thin_version"] = inst.thin_version
     for k in ("id", "name", "type", "suppressed"):
         d.pop(k, None)
     return d
@@ -654,6 +658,10 @@ def to_ir(document, feature_ids: Optional[List[int]] = None,
             item["param_names"] = dict(f.param_names)
         if f.solids:
             item["solids"] = list(f.solids)
+        if f.type_name == "extrude" and (f.thin or f.fit not in ("0", "")):
+            # An old wall has no version in its file. Pin both revisions
+            # in exported operations so replay cannot silently change it.
+            item["thin_version"] = f.thin_version
         dflt = defaults(f.type_name)
         for name, kind in kinds(f.type_name).items():
             if name not in d:

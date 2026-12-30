@@ -1679,6 +1679,9 @@ class Build:
         data = f.to_dict()
         before = f.to_dict()
         data = self.fields(f.type_name, changes, data)
+        if f.type_name == "extrude" and not f.thin and f.fit in ("0", ""):
+            # Turning a plain pad into a wall or fit creates a new profile.
+            data.setdefault("thin_version", ir.defaults("extrude")["thin_version"])
         new = Feature.from_dict(data)
         new.id = f.id
         sugar = getattr(self, "sugar_%s" % f.type_name, None)
