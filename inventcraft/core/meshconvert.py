@@ -473,6 +473,21 @@ def _sound(solid, wanted: float) -> bool:
     return abs(kernel.volume(solid) - wanted) <= 1e-6 * abs(wanted)
 
 
+def _no_interference(solid) -> bool:
+    # Opposite blind holes need not share a face. Two new cylinders can
+    # cross while the shell is closed and its signed volume still agrees
+    # with the sum of the two removals. Check each rebuilt subset too.
+    from OCP.BOPAlgo import BOPAlgo_CheckerSI
+    from OCP.TopTools import TopTools_ListOfShape
+    args = TopTools_ListOfShape()
+    args.Append(solid)
+    checker = BOPAlgo_CheckerSI()
+    checker.SetArguments(args)
+    checker.Perform()
+    return (not checker.HasErrors() and not checker.HasWarnings()
+            and checker.DS().Interferences().Extent() == 0)
+
+
 def _good(body: _Body, rounds: List[Round], volume: float):
     """(the solid, which are round in it): all of them, or, when that does
     not come out right, those of each half that do; None without any."""
@@ -481,7 +496,8 @@ def _good(body: _Body, rounds: List[Round], volume: float):
         if body.precision:
             from OCP.ShapeFix import ShapeFix_ShapeTolerance
             ShapeFix_ShapeTolerance().LimitTolerance(made, body.precision, 0.)
-        if _sound(made, volume + sum(r.gains for r in rounds)):
+        if (_sound(made, volume + sum(r.gains for r in rounds))
+                and _no_interference(made)):
             return made, rounds
     except Exception:                                   # noqa: BLE001
         pass
@@ -620,10 +636,11 @@ class ConvertMeshFeature(Feature):
         if not seen:
             raise FeatureError("%s: there is no solid to convert; import "
                                "the mesh as a solid first" % self.name)
-        if not holes + posts:
-            raise FeatureError("%s: no round hole or post was found that is "
-                               "sure enough to convert" % self.name)
         self.done = (holes, posts, left)
+        if not holes + posts:
+            detail = ("; %d round edge(s) kept their facets" % left if left else "")
+            raise FeatureError("%s: no round hole or post was found that is "
+                               "sure enough to convert%s" % (self.name, detail))
         if left:
             ctx.log.append("%s: %d more round edge(s) kept their facets"
                            % (self.name, left))

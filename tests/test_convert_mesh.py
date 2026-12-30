@@ -173,6 +173,39 @@ for name, shape, rings in (
           meshconvert.convert(solid)[2])
 
 
+
+def blind_prism(x, z):
+    """The facing flats leave a web even at the smaller spacing."""
+    from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeFace,
+                                    BRepBuilderAPI_MakePolygon)
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
+    from OCP.gp import gp_Pnt, gp_Vec
+    ring = BRepBuilderAPI_MakePolygon()
+    for i in range(12):
+        a = (2 * i + 1) * math.pi / 12
+        ring.Add(gp_Pnt(x + 4 * math.cos(a), 10 + 4 * math.sin(a), z))
+    ring.Close()
+    return BRepPrimAPI_MakePrism(
+        BRepBuilderAPI_MakeFace(ring.Wire()).Face(), gp_Vec(0, 0, 6)).Shape()
+
+
+print("opposite blind holes with overlapping depths")
+for spacing in (7.85, 8.5):
+    plate = cut(kernel.box(40, 20, 10), blind_prism(10, 0),
+                blind_prism(10 + spacing, 4))
+    doc, step, before = imported(stl(plate, "opposite"))
+    if spacing < 8:
+        check("both faceted holes and the web survive",
+              abs(kernel.volume(doc.shape) - kernel.volume(before)) < 1e-9
+              and len(kernel.faces(doc.shape)) == len(kernel.faces(before))
+              and step.done == (0, 0, 4) and "kept their facets" in step.error,
+              (step.done, step.error, kernel.volume(doc.shape)))
+    else:
+        check("both separated holes become round", step.done == (2, 0, 0)
+              and abs(kernel.volume(doc.shape) - (8000 - 192 * math.pi)) < .001,
+              (step.done, step.error, kernel.volume(doc.shape)))
+
+
 def prism(sides):
     """A plate with a hole of that many flat sides, drawn that way."""
     from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeFace,
