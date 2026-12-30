@@ -1394,10 +1394,11 @@ class Document:
         if (report is None or at >= report.feature_count or step.error
                 or step.suppressed or step.suppress_if):
             return False
-        others = tuple(f.name + ": " for f in self.features
-                       if f is not step and f.name != step.name)
+        # Names may contain ": ". Ignore only warnings positively
+        # attributed to another feature, never a matching name prefix.
+        others = {f.name for f in self.features if f.name != step.name}
         return not any("was built differently by an older version" in w
-                       and not w.startswith(others)
+                       and w.rpartition(": This ")[0] not in others
                        for w in report.warnings)
 
     def _wall_warnings(self, report):

@@ -44,3 +44,13 @@ if __name__ == "__main__":
     doc.rebuild()
     assert picked.error and "pick" in picked.error.lower(), picked.error
     assert picked.refs.refs[0].centre == (6, 6, 5)
+
+    # A shorter feature name must not hide a changed wall's warning.
+    doc = legacy()
+    sketch, step, fillet = doc.features
+    sketch.name = "Stock"
+    step.name = "Stock: Rim"
+    doc.rebuild()
+    assert fillet in doc.wall_dependents(step)
+    doc.upgrade_wall(step)
+    assert fillet.check_wall
