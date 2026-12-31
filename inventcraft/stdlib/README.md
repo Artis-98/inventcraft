@@ -93,6 +93,27 @@ each file says which:
   10 sizes, which makers vary by tenths): plain
   dimensions, given away as CC0-1.0.
 
+### Part families: pneumatics and machine parts
+
+In `families/`, a part (`.icpart`) and its table (`.csv`) each; the table's
+own header says the same in full. `square` of the ISO 15552 and ISO 21287
+cylinders is the largest the standards allow; a maker's may be smaller.
+
+* **MitCad** by the MitCad contributors, <https://github.com/mitcad/Mitcad>,
+  commit `7016b9d`, MIT. The cylinders ISO 15552, ISO 21287 and ISO 6432,
+  the rod clevis ISO 8140 and the rod eye ISO 8139,
+  each compared with the table in the standard's public preview; the
+  cylinder foot, flange and rear clevis. The foot and the rear clevis are in
+  no public standard: MitCad compared makers' tables for them, so check them
+  against the ones you buy.
+* **BOSL2** by Revar Desmera and contributors,
+  <https://github.com/BelfrySCAD/BOSL2>, commit `e3d3317`, BSD-2-Clause. The
+  NEMA 34 and 42 stepper motors, from `nema_steppers.scad`.
+* **DIN 705 shaft collars**: the sizes that IS 2995:1988 and
+  <https://www.fasten.it/en/norms/norm/din_705> have alike; 2.5, 10 and
+  36, where they differ, are left out. Plain dimensions, given away as
+  CC0-1.0.
+
 The files under LGPL-2.1-or-later stay under it, changed or not: anyone
 may use, copy and change them, and a changed copy handed on is under the
 same licence. The full texts are in `LICENSES/`.
