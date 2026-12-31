@@ -491,7 +491,12 @@ def export(ws: Workspace, path: str, doc: str = "",
         return done
     else:
         fileio.write_shape(shape, path)
-    return {"path": path, "bytes": os.path.getsize(path)}
+    out = {"path": path, "bytes": os.path.getsize(path)}
+    if ext in (".stl", ".3mf"):
+        out["note"] = ("Not checked for printing: inspect(printer=\"Bambu "
+                       "A1\", up=\"+Z\") gives the overhangs that way up, "
+                       "the steepest and where.")
+    return out
 
 
 def _publish(entry: Entry, path: str, about: str, overwrite: bool,
@@ -1113,7 +1118,8 @@ def inspect(ws: Workspace, doc: str = "",
     if printer and shape is not None:
         out["print"] = (_print_plan(entry, printer, up, filament)
                         if printer == "all" or "," in printer
-                        else _print_check(shape, printer, up, filament))
+                        else _print_check(entry, shape, printer, up,
+                                          filament))
     if expected:
         out["verdict"] = _verdict(out, expected)
     if analysis and shape is not None:
@@ -1265,13 +1271,32 @@ def _print_plan(entry: Entry, printers: str, up: str, filament: str
             "up": {j.name: j.up for j in jobs}, "left_out": skipped}
 
 
-def _print_check(shape, printer: str, up: str, filament: str
+def _steepest(entry: Entry, shape, up: str) -> List[Dict[str, Any]]:
+    """The steepest overhangs, each with where it is and its face."""
+    from ..core import kernel, printing
+    from . import refs
+    pool = kernel.faces(shape)
+    rows = []
+    for r in printing.steepest(shape, up):
+        row = {"angle_deg": round(r["angle"], 1),
+               "at": [round(c, 2) for c in r["at"]],
+               "height_mm": round(r["height"], 2),
+               "area_past_limit_mm2": round(r["area"], 1)}
+        if entry.doc_type == "part":
+            row["face"] = refs.handle_for(entry, pool[r["face"]], "face",
+                                          shape)
+        rows.append(row)
+    return rows
+
+
+def _print_check(entry: Entry, shape, printer: str, up: str, filament: str
                  ) -> Dict[str, Any]:
     from ..core import printing
     try:
         rep = printing.check(shape, printer, up)
         est = printing.estimate(shape, printer, up, filament, report=rep)
         ways = printing.suggest(shape, printer)
+        steep = _steepest(entry, shape, up)
     except (KeyError, ValueError) as exc:
         raise BridgeError("BAD_PRINT", "cannot check for %r: %s"
                           % (printer, exc),
@@ -1284,6 +1309,7 @@ def _print_check(shape, printer: str, up: str, filament: str
             "estimate": {"minutes": round(est.minutes, 1),
                          "grams": round(est.grams, 1),
                          "metres": round(est.metres, 2)},
+            "steepest": steep, "steepest_limit_deg": printing.OVERHANG_DEG,
             "best_up": ways[0].up, "best_up_why": ways[0].reasons}
 
 

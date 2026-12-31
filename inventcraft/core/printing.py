@@ -100,6 +100,8 @@ class Net:
     areas: np.ndarray
     face: np.ndarray
     faces: list
+    # which of the solid's faces each of those is: one may have no triangles
+    number: List[int] = field(default_factory=list)
 
 
 def triangulate(shape, deflection: float = 0.1,
@@ -112,8 +114,8 @@ def triangulate(shape, deflection: float = 0.1,
 
     work = BRepBuilderAPI_Copy(shape, True, False).Shape()
     BRepMesh_IncrementalMesh(work, max(deflection, 1e-3), False, angle, True)
-    found, which, faces = [], [], []
-    for face in kernel.faces(work):
+    found, which, faces, number = [], [], [], []
+    for n, face in enumerate(kernel.faces(work)):
         loc = TopLoc_Location()
         net = BRep_Tool.Triangulation_s(face, loc)
         if net is None or not net.NbTriangles():
@@ -130,13 +132,15 @@ def triangulate(shape, deflection: float = 0.1,
         found.append(pts[tri])
         which.append(np.full(len(tri), len(faces)))
         faces.append(face)
+        number.append(n)
     if not found:
         raise ValueError("the part has no faces")
     tris = np.concatenate(found)
     cross = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
     length = np.linalg.norm(cross, axis=1)
     normals = cross / np.maximum(length, 1e-12)[:, None]
-    return Net(tris, normals, length / 2.0, np.concatenate(which), faces)
+    return Net(tris, normals, length / 2.0, np.concatenate(which), faces,
+               number)
 
 
 def indexed(shape, deflection: float = 0.05,
@@ -280,6 +284,38 @@ def _down(net: Net, up: np.ndarray):
     flat = (dot < -0.985) & ~on_bed
     sloped = (dot < limit) & ~flat & ~on_bed
     return h, dot, on_bed, flat, sloped
+
+
+def steepest(shape, up: str = "+Z", net: Optional[Net] = None,
+             most: int = 5) -> List[Dict[str, object]]:
+    """The faces that hang out the most, printed with ``up`` upwards, the
+    steepest first: ``angle`` 0 is a wall, 90 a flat ceiling, and past
+    OVERHANG_DEG wants supports. ``at`` is the middle of the steepest place
+    on the face, ``height`` how far that is over the bed, ``area`` how much
+    of the face is past the limit. What lies on the bed does not count."""
+    net = net or triangulate(shape)
+    h, dot, on_bed, flat, sloped = _down(net, up_vector(up))
+    angle = np.degrees(np.arcsin(np.clip(-dot, 0.0, 1.0)))
+    real = ~on_bed & (angle > 0.5) & (net.areas > 1e-6)
+    rows = []
+    for fi in np.unique(net.face[real]):
+        here = real & (net.face == fi)
+        top = float(angle[here].max())
+        worst = here & (angle > top - 0.5)
+        share = net.areas[worst] / net.areas[worst].sum()
+        middles = net.tris[worst].mean(axis=1)
+        centre = share @ middles
+        # a round's steepest is a strip, whose middle is off the face
+        k = int(np.argmin(((middles - centre) ** 2).sum(axis=1)))
+        level = np.ptp(net.normals[worst], axis=0).max() < 1e-3
+        rows.append({
+            "face": net.number[int(fi)], "angle": top,
+            "at": [float(c) for c in (centre if level else middles[k])],
+            "height": float(h[worst].mean(axis=1) @ share if level
+                            else h[worst][k].mean()),
+            "area": float(net.areas[here & (flat | sloped)].sum())})
+    rows.sort(key=lambda r: (-round(r["angle"], 1), -r["area"]))
+    return rows[:most]
 
 
 def check(shape, printer_name: str = "Bambu A1", up: str = "+Z",

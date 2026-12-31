@@ -811,7 +811,8 @@ def inspect(doc: str = "", expected: Optional[Dict[str, Any]] = None,
     printer ("Bambu A1 mini", "Bambu A1", "Kobra 3 Max") adds a print
     check for that printer with ``up`` (+Z, -Y ...) pointing up: bed fit,
     overhangs, bridges, thin walls, holes on their side, time and grams,
-    and the best way up with why. "all", or several names with commas,
+    the steepest overhangs with angle (0 a wall, 90 a ceiling, past 45
+    wants supports), place and face, and the best way up with why. "all", or several names with commas,
     plans it instead: every part to print of an assembly, with its count,
     spread over the printers, with plates, hours and grams for each.
 
