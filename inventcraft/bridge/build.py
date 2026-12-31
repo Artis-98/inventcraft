@@ -138,7 +138,8 @@ class Build:
                               % value)
         if isinstance(value, float) and value.is_integer():
             return str(int(value))
-        return str(value)
+        # w^2 is a power, as in Inventor, kept as every version reads it
+        return str(value).replace("^", "**")
 
     def stored(self, value: Any, unit: str = "length", what: str = "") -> str:
         """What is kept for a value: a plain number (mm or degrees, as the
