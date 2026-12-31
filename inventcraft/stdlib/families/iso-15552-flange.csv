@@ -1,0 +1,16 @@
+# id: iso-15552-flange
+# name: Cylinder Flange
+# standard: ISO 15552
+# category: Pneumatics/Cylinder Mountings
+# source: MitCad, https://github.com/mitcad/Mitcad commit 7016b9d, tools/libraries/pneumatic-cylinders, MIT; the flange's holes found the same in ISO 6431:1992 Table 3, as its public preview prints it, https://cdn.standards.iteh.ai/samples/12786/d0b4428d4ced4ce19a67658690aeba88/ISO-6431-1992.pdf, where width is only held under a largest. Width, square and thickness vary from maker to maker
+# licence: MIT
+# keywords: plate mounting pneumatic MF1 MF2
+# choose: bore
+size,bore,square,spacing,screw_hole,pilot,width,thickness,flange_spacing,flange_spacing_2,flange_hole
+32,32,45,32.5,6.6,30,80,10,64,32,7
+40,40,54,38,6.6,35,90,10,72,36,9
+50,50,64,46.5,9,40,110,12,90,45,9
+63,63,75,56.5,9,45,120,12,100,50,9
+80,80,93,72,11,45,150,16,126,63,12
+100,100,110,89,11,55,170,16,150,75,14
+125,125,134,110,13.5,60,205,20,180,90,16
