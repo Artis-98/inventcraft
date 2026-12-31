@@ -5116,6 +5116,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self.editor.render()
         if self.in_cam:
             self.cam_ui.draw()          # its lines go by the scheme
+        for mill in getattr(self, "_mill_windows", {}).values():
+            if mill.isVisible() and mill.results:
+                mill.draw_paths()       # and so do these
         self.viewport.redraw()
 
     def _sync_file_menu(self) -> None:
