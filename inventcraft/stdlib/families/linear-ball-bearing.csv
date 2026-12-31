@@ -1,0 +1,21 @@
+# id: linear-ball-bearing
+# name: Linear Ball Bearing, Large
+# standard: Asian series
+# category: Motion/Linear Guides
+# source: BOSL2, https://github.com/BelfrySCAD/BOSL2 commit e3d33174a6c971cccd78fd3d7913c18387b89a43, linear_bearings.scad, function lmXuu_info
+# one source: every size rests on BOSL2 alone; the European series has other outside sizes
+# keywords: linear bushing ball bushing shaft guide LM UU
+# licence: BSD-2-Clause, BOSL2-LICENSE.txt
+# choose: d
+size,d,D,L
+13 mm,13,23,32
+16 mm,16,28,37
+20 mm,20,32,42
+25 mm,25,40,59
+30 mm,30,45,64
+35 mm,35,52,70
+40 mm,40,60,80
+50 mm,50,80,100
+60 mm,60,90,110
+80 mm,80,120,140
+100 mm,100,150,175

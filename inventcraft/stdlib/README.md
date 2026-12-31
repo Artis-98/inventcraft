@@ -121,6 +121,9 @@ fixes and `one source` what could not be checked in a second place.
   ISO 2904:1977, printed as IS 7008 parts 2 and 3
   (<https://law.resource.org/pub/in/bis/S01/>), checked against bd_warehouse,
   commit `27da3e2`.
+* **Large linear ball bearings** (`linear-ball-bearing`): **BOSL2** by Revar
+  Desmera and its contributors, <https://github.com/BelfrySCAD/BOSL2>, commit
+  `e3d3317`, BSD-2-Clause (`LICENSES/BOSL2-LICENSE.txt`), its only source.
 
 ## Rebuilding it
 
