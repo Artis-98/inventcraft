@@ -30,6 +30,7 @@ LABELS = {
     "v-belt-pulley-iso-4183": "section = Cross section, "
                               "dp = Pitch diameter, grooves = Grooves, "
                               "bore = Bore, od = Outside diameter",
+    "ball-screw-iso-3408": "d = Diameter, lead = Lead, L = Length",
     "din-705-collar": "bore = Bore, width = Width, "
                       "outside = Outside diameter",
     "en-60715-rail": "profile = Profile, slots = Slots, length = Length, "
@@ -57,6 +58,14 @@ LABELS = {
                        "gap = Gap, width = Width, pin_height = Pin height",
     "linear-ball-bearing": "d = Shaft diameter, D = Outside diameter, "
                            "L = Length",
+    "linear-guide-carriage": "guide = Size, rail_width = Rail width, "
+                             "form = Form, "
+                             "width = Width, height = Height, "
+                             "length = Length",
+    "linear-guide-rail": "guide = Size, width = Rail width, "
+                         "length = Length, "
+                         "height = Height, pitch = Hole spacing, "
+                         "hole = Hole diameter",
     "motor-iec-60072": "frame = Frame size, mounting = Mounting, "
                        "L = Body length, H = Axis height, "
                        "D = Shaft diameter, E = Shaft length, "
