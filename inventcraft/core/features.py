@@ -2710,6 +2710,7 @@ class ExtrudeFeature(Feature):
         else:
             what = self.distance
         profiles = ("%d profile(s)" % len(self.profiles) if self.profiles
+                    else "whole sketch" if self.sketch_id
                     else "no profile selected")
         return "%s: %s, %s, %s" % (self.name, what, profiles, self.output_summary())
 
@@ -2875,10 +2876,14 @@ class ProfileSelection:
         return out
 
 
-def collect_regions(ctx: BuildContext) -> List[Dict[str, Any]]:
-    """Every closed region in every sketch built so far."""
+def collect_regions(ctx: BuildContext, only=None) -> List[Dict[str, Any]]:
+    """Every closed region in every sketch built so far, or in those of the
+    ids in ``only``: working out a sketch's regions is slow, and a feature
+    asks about one or two of a part's many."""
     found: List[Dict[str, Any]] = []
     for sketch_id, sketch in ctx.sketches.items():
+        if only is not None and sketch_id not in only:
+            continue
         try:
             regions = kernel.sketch_regions(sketch)
         except Exception:
@@ -2915,7 +2920,7 @@ def resolve_profile(ctx: BuildContext, profiles: ProfileSelection,
         raise FeatureError("%s: no profile selected - pick one or more "
                            "closed regions" % name)
 
-    available = collect_regions(ctx)
+    available = collect_regions(ctx, {entry[0] for entry in profiles})
 
     def bounds_of(region) -> Tuple[int, ...]:
         if "bounds" not in region:
@@ -4168,6 +4173,18 @@ def hole_centres(sketch) -> Dict[int, str]:
         if pid not in held and not p.origin and pid not in out:
             out[pid] = "point"
     return out
+
+
+# what a primitive's sizes are: a round one's is a radius, not a diameter
+PRIMITIVE_SIZES = {
+    "box": {"a": "full size in X", "b": "full size in Y",
+            "c": "full size in Z"},
+    "cylinder": {"a": "RADIUS", "b": "height"},
+    "sphere": {"a": "RADIUS"},
+    "cone": {"a": "RADIUS at the bottom", "b": "RADIUS at the top",
+             "c": "height"},
+    "torus": {"a": "RADIUS of the ring", "b": "RADIUS of the tube"},
+}
 
 
 @dataclass
