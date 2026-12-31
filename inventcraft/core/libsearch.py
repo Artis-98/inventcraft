@@ -474,6 +474,14 @@ def _index(folder: str) -> Dict[str, Any]:
         return {}
 
 
+def shelf(category: str) -> str:
+    """A category as folders inside a library folder and nowhere else: no
+    "..", no "C:"."""
+    return "/".join(p for p in (
+        re.sub(r'[<>:"|?*]+', "-", part).strip(" .")
+        for part in re.split(r"[\\/]", category or "")) if p) or "My Parts"
+
+
 def promote(part_path: str, folder: str, category: str = "My Parts",
             keywords: str = "", description: str = "",
             copy: bool = True) -> str:
@@ -483,8 +491,7 @@ def promote(part_path: str, folder: str, category: str = "My Parts",
     Returns the part's path in the library."""
     from .document import Document
 
-    category = "/".join(p.strip() for p in re.split(r"[\\/]", category)
-                        if p.strip()) or "My Parts"
+    category = shelf(category)
     target_dir = os.path.join(folder, *category.split("/"))
     os.makedirs(target_dir, exist_ok=True)
     target = os.path.join(target_dir, os.path.basename(part_path))

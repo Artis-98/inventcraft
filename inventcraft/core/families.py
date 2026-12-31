@@ -587,8 +587,7 @@ def file(fam: PartFamily, part_path: str, folder: str) -> PartFamily:
     Filed again, it takes the place of the one it was."""
     from . import libsearch
 
-    category = "/".join(p.strip() for p in re.split(r"[\\/]", fam.category)
-                        if p.strip()) or "My Parts"
+    category = libsearch.shelf(fam.category)
     stem = re.sub(r"[^\w. -]+", "-", fam.name).strip(" .-")
     if not stem:
         raise ValueError("The family needs a name.")

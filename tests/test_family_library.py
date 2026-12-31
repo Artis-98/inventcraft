@@ -293,5 +293,10 @@ check("the assembly opens whole", not doc.last_report.missing
 index = json.load(open(os.path.join(MINE, "library.json"), encoding="utf-8"))
 check("library.json lists it beside the parts", len(index["families"]) == 1)
 
+from inventcraft.core import libsearch  # noqa: E402
+check("a category stays inside the library folder", [
+    libsearch.shelf(c) for c in ("../../x", "C:\\y", "", "Air/ Rams ")]
+    == ["x", "C-/y", "My Parts", "Air/Rams"], libsearch.shelf("../../x"))
+
 print("\n%d failure(s)" % len(FAILS))
 sys.exit(1 if FAILS else 0)
