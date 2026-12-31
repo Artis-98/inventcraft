@@ -116,13 +116,18 @@ def unpack(path: str, folder: str) -> List[str]:
             files = _cad_files(archive)
             stem = (_safe(os.path.splitext(os.path.basename(path))[0])
                     or ["Unpacked"])[-1]
+            os.makedirs(folder, exist_ok=True)
             for n in range(1, 1000):
                 into = os.path.join(folder, stem + (
                     "" if n == 1 else " (%d)" % n))
-                if not os.path.exists(into):
-                    break
-                if _holds(into, files):
-                    return [os.path.join(into, *p) for _i, p in files]
+                # Only the import that claims the folder may clean it up.
+                try:
+                    os.mkdir(into)
+                except FileExistsError:
+                    if _holds(into, files):
+                        return [os.path.join(into, *p) for _i, p in files]
+                    continue
+                break
             else:
                 raise DropError("It has been unpacked too many times.")
             left = MOST_BYTES
