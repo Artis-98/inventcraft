@@ -1,0 +1,18 @@
+# id: din-466-knurled-nut
+# name: Knurled Nut, High
+# standard: DIN 466
+# category: Fasteners/Nuts/Knurled
+# source: https://www.fasten.it/en/norms/norm/din_466; found the same in IS 3460:1991 Table 1, which is taken from DIN 466 and 467, https://law.resource.org/pub/in/bis/S01/is.3460.1991.pdf, and in https://www.cki-com.ru/catalog/product/din466/. Fillets and knurling are left out
+# licence: MIT
+# keywords: knurled thumb hand tightened round thumb nut
+# choose: thread
+# labels: thread = Thread, head = Outside diameter, height = Height
+size,thread,tap,head,head_height,collar,height
+M2,M2,1.6,9,2,4.5,5.3
+M2.5,M2.5,2.05,11,2.5,5,6.5
+M3,M3,2.5,12,2.5,6,7.5
+M4,M4,3.3,16,3.5,8,9.5
+M5,M5,4.2,20,4,10,11.5
+M6,M6,5,24,5,12,15
+M8,M8,6.8,30,6,16,18
+M10,M10,8.5,36,8,20,23

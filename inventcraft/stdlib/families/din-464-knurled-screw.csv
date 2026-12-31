@@ -1,0 +1,19 @@
+# id: din-464-knurled-screw
+# name: Knurled Screw, High
+# standard: DIN 464
+# category: Fasteners/Screws/Knurled
+# source: https://www.fasten.it/en/norms/norm/din_464; found the same in IS 3726:2003 Table 1, https://law.resource.org/pub/in/bis/S01/is.3726.2003.pdf, and in https://www.cki-com.ru/catalog/product/din464/. Fillets and knurling are left out
+# licence: MIT
+# keywords: knurled thumb hand tightened round thumb screw
+# choose: thread
+# labels: thread = Thread, length = Length, head = Outside diameter, height = Height
+# free: length shortest longest 1
+size,thread,major,head,head_height,shortest,longest,collar,height
+M2,M2,2,9,2,3,10,4.5,5.3
+M2.5,M2.5,2.5,11,2.5,3,12,5,6.5
+M3,M3,3,12,2.5,4,16,6,7.5
+M4,M4,4,16,3.5,5,18,8,9.5
+M5,M5,5,20,4,6,20,10,11.5
+M6,M6,6,24,5,8,25,12,15
+M8,M8,8,30,6,12,30,16,18
+M10,M10,10,36,8,18,40,20,23

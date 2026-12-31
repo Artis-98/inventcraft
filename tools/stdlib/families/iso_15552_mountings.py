@@ -13,7 +13,8 @@ MITCAD = ("MitCad, https://github.com/mitcad/Mitcad commit 7016b9d, "
           "tools/libraries/pneumatic-cylinders, MIT")
 ISO_6431 = (
     "ISO 6431:1983, as its public preview prints it, "
-    "https://cdn.standards.iteh.ai/samples/12785/b1f6b69a60fa465282b670405fd12279/ISO-6431-1983.pdf, and "
+    "https://cdn.standards.iteh.ai/samples/12785/"
+    "b1f6b69a60fa465282b670405fd12279/ISO-6431-1983.pdf, and "
     "IS 10143:1995, which is ISO 6431:1992, "
     "https://law.resource.org/pub/in/bis/S01/is.10143.1995.pdf")
 COVER_FROM = "; the holes on the cover are ISO 15552:2018 Table 2's"
@@ -209,7 +210,8 @@ def trunnion() -> Backbone:
 MADE = {
     "iso-15552-foot": (foot, notes(
         "Cylinder Foot", ISO_6431 + ", both Table 7" + COVER_FROM + ". The "
-        "plate's own outline and thickness are typical, from " + MITCAD, "angle bracket mounting pneumatic MS1"), FOOT, FEET),
+        "plate's own outline and thickness are typical, from " + MITCAD,
+        "angle bracket mounting pneumatic MS1"), FOOT, FEET),
     "iso-15552-flange": (flange, notes(
         "Cylinder Flange", MITCAD + "; the flange's holes found the same in "
         "ISO 6431:1992 Table 3, as its public preview prints it, "

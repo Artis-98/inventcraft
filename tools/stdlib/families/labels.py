@@ -79,6 +79,31 @@ LABELS = {
                      "foot_hole = Hole diameter",
     "iso-6432-nose-nut": "bore = Bore, nose_thread = Thread, "
                          "flats = Across flats, height = Height",
+    "iso-49-elbow": "thread = Thread, a = Centre to end",
+    "iso-49-elbow-male": "thread = Thread, a = Centre to end, "
+                         "b = Centre to male end",
+    "iso-49-tee": "thread = Thread, a = Centre to end",
+    "iso-49-cross": "thread = Thread, a = Centre to end",
+    "din-908-screw-plug": "thread = Thread, collar = Outside diameter, "
+                          "thread_length = Thread length, "
+                          "flats = Across flats",
+    "iso-6150-coupling-plug": "series = Series, nominal = Nominal diameter, "
+                              "land = Diameter, reach = Length",
+    "din-319-ball-knob": "diameter = Diameter, thread = Thread, "
+                         "height = Height",
+    "din-6335-palm-grip": "diameter = Diameter, thread = Thread, "
+                          "height = Height",
+    "din-6336-star-grip": "diameter = Diameter, thread = Thread, "
+                          "height = Height",
+    "din-466-knurled-nut": "thread = Thread, head = Outside diameter, "
+                           "height = Height",
+    "din-467-knurled-nut": "thread = Thread, head = Outside diameter, "
+                           "height = Height",
+    "din-464-knurled-screw": "thread = Thread, length = Length, "
+                             "head = Outside diameter, height = Height",
+    "din-653-knurled-screw": "thread = Thread, length = Length, "
+                             "head = Outside diameter, "
+                             "head_height = Height",
 }
 
 

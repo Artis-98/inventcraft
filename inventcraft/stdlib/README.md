@@ -104,9 +104,10 @@ cylinders is the largest the standards allow; a maker's may be smaller.
   commit `7016b9d`, MIT. The cylinders ISO 15552, ISO 21287 and ISO 6432,
   the rod clevis ISO 8140 and the rod eye ISO 8139,
   each compared with the table in the standard's public preview; the
-  cylinder foot, flange and rear clevis. The foot and the rear clevis are in
-  no public standard: MitCad compared makers' tables for them, so check them
-  against the ones you buy.
+  cylinder foot, flange and rear clevis. The mounting sizes of the foot and
+  the rear clevis are those of ISO 6431, below; the foot's plate thickness
+  and outline are MitCad's typical ones, so check them against the ones you
+  buy.
 * **cadbuildr fabrication**, <https://github.com/cadbuildr/fabrication>,
   commit `f1886c9`, MIT. The DIN rail 15 high and the 5.2 mm slots.
 * **build123d**, <https://github.com/build123d/build123d>, commit `a57e0e9`,
@@ -119,6 +120,20 @@ cylinders is the largest the standards allow; a maker's may be smaller.
   <https://www.fasten.it/en/norms/norm/din_705> have alike; 2.5, 10 and
   36, where they differ, are left out. Plain dimensions, given away as
   CC0-1.0.
+* **Pneumatics, pipe fittings and handles**: facts of public standards, each
+  found alike in two public places, which the table's header links. The
+  Indian Standards are at <https://law.resource.org/pub/in/bis/>.
+  * Cylinder mountings: ISO 6431:1983 with IS 10143:1995, ISO 6432:1985 with
+    IS 12723:1988.
+  * Valve mounting surfaces ISO 5599-1 and ISO 15407-1. The surface is the
+    standard's; the valve's body and the sub-base's sides are typical.
+  * Threaded fittings ISO 49 with IS 1879:2010 and EN 10242: centre to end
+    is the standard's; wall and band are typical.
+  * Screw plugs DIN 908 with IS 12096:1987; coupling plugs ISO 6150 with
+    IS 15097:2002.
+  * Knobs and grips DIN 319, DIN 6335 (IS 2804:1998), DIN 6336
+    (IS 2909:1998); knurled nuts DIN 466 and 467 (IS 3460:1991) and screws
+    DIN 464 and 653 (IS 3726:2003).
 
 The files under LGPL-2.1-or-later stay under it, changed or not: anyone
 may use, copy and change them, and a changed copy handed on is under the
