@@ -1,6 +1,14 @@
 {
   "name": "Čeština",
   "strings": {
+    "Save the assembly first: a STEP file is kept as a part in a Library folder beside it.": "Nejprve uložte sestavu: soubor STEP se ukládá jako díl do složky Library vedle ní.",
+    "%s was not placed. %s": "%s nebylo vloženo. %s",
+    "There are too many files in it.": "Je v něm příliš mnoho souborů.",
+    "It is locked with a password. Unpack it first.": "Je chráněn heslem. Nejprve ho rozbalte.",
+    "There is no part, assembly, STEP or IGES file in it.": "Není v něm žádný díl, sestava ani soubor STEP nebo IGES.",
+    "It is too big to place from. Unpack it and drop the files you need.": "Je příliš velký. Rozbalte ho a přetáhněte soubory, které potřebujete.",
+    "It is too big to place from.": "Je příliš velký.",
+    "There are %d parts in it. They are unpacked in %s: drop the ones you need.": "Je v něm %d dílů. Jsou rozbaleny v %s: přetáhněte ty, které potřebujete.",
     "Source: %s": "Zdroj: %s",
     "Pitch": "Rozteč",
     "Frame size": "Velikost motoru",

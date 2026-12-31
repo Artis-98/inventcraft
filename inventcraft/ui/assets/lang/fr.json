@@ -1,6 +1,14 @@
 {
 "name": "Français",
 "strings": {
+    "Save the assembly first: a STEP file is kept as a part in a Library folder beside it.": "Enregistrez d'abord l'assemblage : un fichier STEP est conservé comme pièce dans un dossier Library à côté.",
+    "%s was not placed. %s": "%s n'a pas été placé. %s",
+    "There are too many files in it.": "Il contient trop de fichiers.",
+    "It is locked with a password. Unpack it first.": "Il est protégé par un mot de passe. Décompressez-le d'abord.",
+    "There is no part, assembly, STEP or IGES file in it.": "Il ne contient ni pièce, ni assemblage, ni fichier STEP ou IGES.",
+    "It is too big to place from. Unpack it and drop the files you need.": "Il est trop volumineux. Décompressez-le et déposez les fichiers voulus.",
+    "It is too big to place from.": "Il est trop volumineux.",
+    "There are %d parts in it. They are unpacked in %s: drop the ones you need.": "Il contient %d pièces. Elles sont décompressées dans %s : déposez celles qu'il vous faut.",
     "Source: %s": "Source : %s",
     "Pitch": "Pas",
     "Frame size": "Taille de carcasse",

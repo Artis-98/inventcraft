@@ -1,6 +1,14 @@
 {
 "name": "Русский",
 "strings": {
+    "Save the assembly first: a STEP file is kept as a part in a Library folder beside it.": "Сначала сохраните сборку: файл STEP хранится как деталь в папке Library рядом с ней.",
+    "%s was not placed. %s": "%s не вставлен. %s",
+    "There are too many files in it.": "В нём слишком много файлов.",
+    "It is locked with a password. Unpack it first.": "Он защищён паролем. Сначала распакуйте его.",
+    "There is no part, assembly, STEP or IGES file in it.": "В нём нет детали, сборки или файла STEP или IGES.",
+    "It is too big to place from. Unpack it and drop the files you need.": "Он слишком велик. Распакуйте его и перетащите нужные файлы.",
+    "It is too big to place from.": "Он слишком велик.",
+    "There are %d parts in it. They are unpacked in %s: drop the ones you need.": "В нём %d деталей. Они распакованы в %s: перетащите нужные.",
     "Source: %s": "Источник: %s",
     "Pitch": "Шаг",
     "Frame size": "Габарит",

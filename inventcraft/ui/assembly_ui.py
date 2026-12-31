@@ -2676,6 +2676,59 @@ class AssemblyController(QtCore.QObject):
         self.take_over()
         self._put(paths, at_origin, at)
 
+    def drop_files(self, paths: List[str], at=None) -> None:
+        """Files let go of over the window: ours are placed as they are, a
+        STEP or IGES file as a part holding its body, and a ZIP is unpacked
+        beside the assembly for what is in it."""
+        from ..core import dropped, standard_parts
+
+        doc = self.document
+        if doc is None:
+            return
+        foreign = [p for p in paths if not p.lower().endswith(
+            standard_parts.NATIVE)]
+        folder = self.library_folder()
+        if foreign and not folder:
+            QtWidgets.QMessageBox.information(
+                self.host, "Place Component",
+                "Save the assembly first: a STEP file is kept as a part in "
+                "a Library folder beside it.")
+            paths = [p for p in paths if p not in foreign]
+        ready, failed = [], []
+        homes = [h for h in (doc.base_dir, self.host.project_folder()) if h]
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+        try:
+            for path in paths:
+                name = os.path.basename(path)
+                try:
+                    if path.lower().endswith(dropped.ZIP):
+                        found = dropped.to_place(dropped.unpack(path, folder))
+                        if len(found) > dropped.MOST_PLACED:
+                            raise dropped.DropError(
+                                "There are %d parts in it. They are unpacked "
+                                "in %s: drop the ones you need."
+                                % (len(found), folder))
+                    else:
+                        found = [path]
+                    for one in found:
+                        name = os.path.basename(one)
+                        if one.lower().endswith(
+                                standard_parts.FOREIGN):
+                            one = standard_parts.part_for_file(
+                                dropped.keep(one, folder, homes), folder)
+                        ready.append(one)
+                except Exception as exc:                # noqa: BLE001
+                    failed.append((name, exc))
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        if ready:
+            self.place_files(ready, at=at)
+        if failed:
+            QtWidgets.QMessageBox.warning(
+                self.host, "Place Component", "\n\n".join(
+                    "%s was not placed. %s" % (name, i18n.tr(str(exc)))
+                    for name, exc in failed))
+
     def _put(self, paths: List[str], at_origin: bool = False, at=None,
              where=None) -> bool:
         """These files into the assembly, one step to undo: in a row, under

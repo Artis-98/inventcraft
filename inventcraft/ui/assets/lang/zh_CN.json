@@ -1,6 +1,14 @@
 {
 "name": "中文（简体）",
 "strings": {
+    "Save the assembly first: a STEP file is kept as a part in a Library folder beside it.": "请先保存装配：STEP 文件会作为零件保存在旁边的 Library 文件夹中。",
+    "%s was not placed. %s": "未放置 %s。%s",
+    "There are too many files in it.": "其中的文件太多。",
+    "It is locked with a password. Unpack it first.": "它有密码保护。请先解压。",
+    "There is no part, assembly, STEP or IGES file in it.": "其中没有零件、装配、STEP 或 IGES 文件。",
+    "It is too big to place from. Unpack it and drop the files you need.": "文件太大。请解压后拖入所需的文件。",
+    "It is too big to place from.": "文件太大。",
+    "There are %d parts in it. They are unpacked in %s: drop the ones you need.": "其中有 %d 个零件，已解压到 %s：请拖入所需的零件。",
     "Source: %s": "来源：%s",
     "Pitch": "节距",
     "Frame size": "机座号",

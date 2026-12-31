@@ -12709,16 +12709,16 @@ class MainWindow(QtWidgets.QMainWindow):
     # -- files dropped from the Explorer
 
     def _files_to_place(self, mime) -> List[str]:
-        """The parts and assemblies among the files being dragged, where
-        an assembly is open to take them, and in sight: behind Home it is
-        still the one open."""
+        """The parts, assemblies, STEP and IGES files and ZIPs among the
+        files being dragged, where an assembly is open to take them, and in
+        sight: behind Home it is still the one open."""
+        from ..core import dropped
         if not mime.hasUrls() or self.in_part or self.on_start_page \
                 or self.assembly_ui.document is None:
             return []
         return [path for path in (u.toLocalFile() for u in mime.urls()
                                   if u.isLocalFile())
-                if fileformat.type_for_path(path) in (
-                    fileformat.PART, fileformat.ASSEMBLY)]
+                if dropped.taken(path)]
 
     def _copies_at(self, event):
         """Components on their way out of this window's assembly tree, and
@@ -12769,7 +12769,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.activateWindow()
         # once the Explorer has its answer: it waits for this to return
         QtCore.QTimer.singleShot(
-            0, lambda: self.assembly_ui.place_files(paths, at=spot))
+            0, lambda: self.assembly_ui.drop_files(paths, at=spot))
 
     def nativeEvent(self, event_type, message):
         if self._custom_frame:

@@ -1,6 +1,14 @@
 {
 "name": "日本語",
 "strings": {
+    "Save the assembly first: a STEP file is kept as a part in a Library folder beside it.": "先にアセンブリを保存してください。STEP ファイルは隣の Library フォルダに部品として保存されます。",
+    "%s was not placed. %s": "%s は配置されませんでした。%s",
+    "There are too many files in it.": "ファイルが多すぎます。",
+    "It is locked with a password. Unpack it first.": "パスワードで保護されています。先に展開してください。",
+    "There is no part, assembly, STEP or IGES file in it.": "部品、アセンブリ、STEP、IGES ファイルが入っていません。",
+    "It is too big to place from. Unpack it and drop the files you need.": "大きすぎます。展開して必要なファイルをドロップしてください。",
+    "It is too big to place from.": "大きすぎます。",
+    "There are %d parts in it. They are unpacked in %s: drop the ones you need.": "部品が %d 個入っています。%s に展開しました。必要なものをドロップしてください。",
     "Source: %s": "出典: %s",
     "Pitch": "ピッチ",
     "Frame size": "枠番",
