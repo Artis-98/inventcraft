@@ -206,6 +206,24 @@ for spacing in (7.85, 8.5):
               (step.done, step.error, kernel.volume(doc.shape)))
 
 
+print("opposite holes split across a batch of unrelated rounds")
+mixed = cut(box(), blind_prism(10, 0), blind_prism(17.95, 4),
+            *(cylinder(2, 10, x, 30, 0) for x in (10, 20, 30, 40)))
+doc, step, original = imported(stl(mixed, "split"))
+body = meshconvert._Body(original)
+candidates = meshconvert._find(body, .01)
+pair = [r for r in candidates if r.radius > 3]
+ordinary = [r for r in candidates if r.radius < 3]
+for order in (ordinary + pair, pair[:1] + ordinary + pair[1:],
+              pair[1:] + ordinary + pair[:1]):
+    result = meshconvert._good(body, order, kernel.volume(original))
+    check("only the bad pair stays faceted", len(ordinary) == 4 and len(pair) == 2
+          and result and result[1] == ordinary
+          and meshconvert._no_interference(result[0]))
+check("the warning counts the four retained rings", step.done == (4, 0, 4)
+      and "4 round edge(s) kept" in step.summary(), step.done)
+
+
 def prism(sides):
     """A plate with a hole of that many flat sides, drawn that way."""
     from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeFace,

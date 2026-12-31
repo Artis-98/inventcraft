@@ -383,30 +383,59 @@ def _sink_faces(r, axis):
     return kernel.faces(shell)
 
 
-def _rebuilt(body: _Body, rounds: Sequence[Round]):
+def _round_faces(r):
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
+    from OCP.TopoDS import TopoDS
+    from OCP.gp import gp_Ax2
+
+    delta = _sub(r.end, r.start)
+    tall = math.sqrt(_dot(delta, delta))
+    axis = tuple(c / tall for c in delta)
+    if r.opening:
+        return _sink_faces(r, axis)
+    side = BRepPrimAPI_MakeCylinder(
+        gp_Ax2(kernel.pnt(r.start), kernel.direction(axis)),
+        r.radius, tall).Cylinder().LateralFace()
+    return [TopoDS.Face_s(side)]
+
+
+def _bounds(faces, precision):
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepBndLib import BRepBndLib
+
+    box = Bnd_Box()
+    for face in faces:
+        BRepBndLib.Add_s(face, box, False)
+    box.Enlarge(precision)
+    return box
+
+
+def _independent(body, rounds, sides):
+    # Reject both participants before splitting a failed batch. Otherwise
+    # either half can succeed alone while the union cuts through the web.
+    boxes = [_bounds(group, body.precision) for group in sides]
+    bad = set()
+    for i, box in enumerate(boxes):
+        for j in range(i):
+            if not box.IsOut(boxes[j]) and not _no_interference(
+                    kernel.compound(sides[i] + sides[j])):
+                bad.update((i, j))
+    return [i for i in range(len(rounds)) if i not in bad]
+
+
+def _rebuilt(body: _Body, rounds: Sequence[Round], groups):
     """The solid with those walls made round: every other face is the one
     it was, so nothing has to be sewn together again."""
     from OCP.BRep import BRep_Builder
-    from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
     from OCP.TopAbs import (TopAbs_EDGE, TopAbs_FORWARD, TopAbs_REVERSED)
     from OCP.TopoDS import TopoDS, TopoDS_Shell, TopoDS_Solid, TopoDS_Wire
-    from OCP.gp import gp_Ax2
 
     make = BRep_Builder()
     gone = {w for r in rounds for w in r.walls}
     circles: Dict[Tuple[int, int], Any] = {}
     sides = []
-    for r in rounds:
+    for r, faces in zip(rounds, groups):
         axis = _sub(r.end, r.start)
-        tall = math.sqrt(_dot(axis, axis))
-        axis = tuple(c / tall for c in axis)
-        if r.opening:
-            faces = _sink_faces(r, axis)
-        else:
-            side = BRepPrimAPI_MakeCylinder(
-                gp_Ax2(kernel.pnt(r.start), kernel.direction(axis)),
-                r.radius, tall).Cylinder().LateralFace()
-            faces = [TopoDS.Face_s(side)]
         # Exclude the shared shoulder between the bore and its entrance.
         rims = [e for side in faces for e in kernel.explore(side, TopAbs_EDGE)
                 if len(kernel.vertices(e)) == 1]
@@ -492,7 +521,12 @@ def _good(body: _Body, rounds: List[Round], volume: float):
     """(the solid, which are round in it): all of them, or, when that does
     not come out right, those of each half that do; None without any."""
     try:
-        made = _rebuilt(body, rounds)
+        groups = [_round_faces(r) for r in rounds]
+        keep = _independent(body, rounds, groups)
+        if not keep:
+            return None
+        rounds = [rounds[i] for i in keep]
+        made = _rebuilt(body, rounds, [groups[i] for i in keep])
         if body.precision:
             from OCP.ShapeFix import ShapeFix_ShapeTolerance
             ShapeFix_ShapeTolerance().LimitTolerance(made, body.precision, 0.)
