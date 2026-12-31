@@ -1,0 +1,36 @@
+# id: din-908-screw-plug
+# name: Hexagon Socket Screw Plug
+# standard: DIN 908
+# category: Piping/Threaded Fittings
+# source: DIN 908:2012-04 as https://www.fasten.it/en/norms/norm/din_908 gives it; the G threads found the same in IS 12096:1987 Table 1, https://law.resource.org/pub/in/bis/S01/is.12096.1987.pdf, collar, length and flats of all the threads in https://www.cki-com.ru/catalog/product/din908/. The thread is drawn plain and its undercut left out
+# licence: MIT
+# keywords: blanking plug oil drain vent collar inside hexagon hydraulic pneumatic
+# choose: thread
+# labels: thread = Thread, collar = Outside diameter, thread_length = Thread length, flats = Across flats
+size,thread,major,collar,collar_height,thread_length,flats,socket_depth
+G1/8,G1/8,9.728,14,3,8,5,5
+G1/4,G1/4,13.157,18,3,12,6,7
+G3/8,G3/8,16.662,22,3,12,8,7.5
+G1/2,G1/2,20.955,26,4,14,10,7.5
+G3/4,G3/4,26.441,32,4,16,12,9
+G1,G1,33.249,39,5,16,17,9
+G1 1/4,G1 1/4,41.91,49,5,16,22,10.5
+G1 1/2,G1 1/2,47.803,55,5,16,24,10.5
+M10x1,M10x1,10,14,3,8,5,5
+M12x1.5,M12x1.5,12,17,3,12,6,7
+M14x1.5,M14x1.5,14,19,3,12,6,7
+M16x1.5,M16x1.5,16,21,3,12,8,7.5
+M18x1.5,M18x1.5,18,23,4,12,8,7.5
+M20x1.5,M20x1.5,20,25,4,14,10,7.5
+M22x1.5,M22x1.5,22,27,4,14,10,7.5
+M24x1.5,M24x1.5,24,29,4,14,12,7.5
+M26x1.5,M26x1.5,26,31,4,16,12,9
+M27x2,M27x2,27,32,4,16,12,9
+M30x1.5,M30x1.5,30,36,4,16,17,9
+M30x2,M30x2,30,36,4,16,17,9
+M33x2,M33x2,33,39,5,16,17,9
+M36x1.5,M36x1.5,36,42,5,16,19,10.5
+M36x2,M36x2,36,42,5,16,19,10.5
+M42x1.5,M42x1.5,42,49,5,16,22,10.5
+M42x2,M42x2,42,49,5,16,22,10.5
+M48x2,M48x2,48,55,5,16,24,10.5

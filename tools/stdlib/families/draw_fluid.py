@@ -17,24 +17,33 @@ def side(b: Backbone, text: str) -> str:
     return "(%s)" % text if value > 0 else "-(-(%s))" % text
 
 
-def slot_across(s: Drawing, x: str, low: str, high: str, width: str) -> None:
+def slot_across(s: Drawing, x: str, low: str, high: str, width: str,
+                along_x: bool = False) -> None:
     """A slot along Y with round ends at ``x``; ``low`` and ``high`` are
-    the middles of its two ends."""
+    the middles of its two ends.  ``along_x`` lays it along X at that Y."""
     b = s.part
     r = "(%s)/2" % width
+
+    def place(pid: int, across: str, at: str) -> None:
+        spot = (side(b, across), side(b, at))
+        s._at(pid, *(spot[::-1] if along_x else spot))
+
     ends = []
     for at, turn in ((low, math.pi), (high, 0.0)):
-        eid = s.add_arc((b.value(x), b.value(at)), b.value(r), turn,
-                        turn + math.pi)
+        middle = (b.value(x), b.value(at))
+        # turned a quarter back, a slot along Y is one along X
+        begin = turn - math.pi / 2 if along_x else turn
+        eid = s.add_arc(middle[::-1] if along_x else middle, b.value(r),
+                        begin, begin + math.pi)
         centre, first, last = s.entities[eid].points
-        s._at(centre, side(b, x), side(b, at))
-        for pid, sign in ((first, "-" if turn else "+"),
-                          (last, "+" if turn else "-")):
-            s._at(pid, side(b, "(%s) %s %s" % (x, sign, r)), side(b, at))
+        place(centre, x, at)
+        signs = ("-", "+") if bool(turn) != along_x else ("+", "-")
+        for pid, sign in zip((first, last), signs):
+            place(pid, "(%s) %s %s" % (x, sign, r), at)
         ends.append((first, last))
-    (low_left, low_right), (high_right, high_left) = ends
-    s.add_line_ids(low_right, high_right)
-    s.add_line_ids(high_left, low_left)
+    (low_first, low_last), (high_first, high_last) = ends
+    s.add_line_ids(low_last, high_first)
+    s.add_line_ids(high_last, low_first)
 
 
 def hexagon(s: Drawing, flats: str) -> None:
