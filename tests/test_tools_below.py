@@ -91,6 +91,22 @@ else:
     check("a button under it does not",
           win.title_hit(button.mapToGlobal(button.rect().center()))
           == frame.HT_CLIENT)
+    size = win.size()
+    for wide, tall in ((800, 600), (3840, 2160)):
+        win.resize(wide, tall)
+        pump(400)
+        across = sorted(
+            (c.x(), c.x() + c.width()) for c in ribbon.qat_bar.findChildren(
+                QtWidgets.QWidget, options=QtCore.Qt.FindDirectChildrenOnly)
+            if c.isVisible())
+        check("%d wide: the title whole, the bar free" % win.width(),
+              ribbon.document_label.text() == ribbon._title_text
+              and free() > 0.8, (ribbon.document_label.text(), free()))
+        check("  and nothing over another, or past the edge",
+              all(b[0] >= a[1] - 1 for a, b in zip(across, across[1:]))
+              and across[-1][1] <= win.width() + 1, across)
+    win.resize(size)
+    pump(400)
     mine.tools_below = False
     win._preferences_applied()
     pump()
