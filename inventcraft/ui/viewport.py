@@ -4828,16 +4828,15 @@ class Viewport(QtWidgets.QWidget):
         ais = AIS_Shape(shape)
         ais.SetColor(_col(colour))
         ais.SetWidth(width)
-        if on_top:
-            # over the model's own edges: a line projected from an edge lies
-            # exactly on it, and drawn level with it, only a sliver showed
-            ais.SetZLayer(Graphic3d_ZLayerId_Top)
         if dashed:
             aspect = Prs3d_LineAspect(_col(colour),
                                       Aspect_TypeOfLine.Aspect_TOL_DASH, width)
             ais.Attributes().SetLineAspect(aspect)
             ais.Attributes().SetWireAspect(aspect)
-        return self._add(ais, preview, fittable=fittable)
+        # Top still tests model depth. A texture lifted just above a face
+        # can otherwise hide sketch strokes lying exactly on that face.
+        layer = Graphic3d_ZLayerId_Topmost if on_top else Graphic3d_ZLayerId_Top
+        return self._add(ais, preview, layer, fittable=fittable)
 
     def draw_ghost(self, shape: TopoDS_Shape, colour: str,
                    transparency: float = 0.55) -> Optional[AIS_Shape]:

@@ -5745,7 +5745,7 @@ class SketchEditor(QtCore.QObject):
             edge = kernel._sketch_edge(s, eid)
             if edge is not None:
                 vp.draw_shape(edge, colour, width, dashed=ent.construction,
-                              on_top=eid in projected)
+                              on_top=True)
 
         piece = getattr(self, "_trim_piece", None)
         if piece and self.tool in ("trim", "extend"):
@@ -6154,7 +6154,7 @@ class SketchEditor(QtCore.QObject):
                 vp.draw_shape(edge, colour or (
                     C.sketch_construction if ent.construction
                     else C.sketch_reference), 1.2,
-                    dashed=ent.construction)
+                    dashed=ent.construction, on_top=True)
 
         if construction_only:
             return []
