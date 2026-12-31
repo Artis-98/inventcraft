@@ -58,7 +58,7 @@ user's app open, get_selection() gives what they have picked, as references.
 
 Guides are resources: ic://guide/workflow first, ic://guide the list
 (sketches, references, units, requirements, scripts, sheet-metal, frames,
-skeleton, assemblies, drawings, model-states, branches, explore, import,
+skeleton, assemblies, drawings, model-states, part-families, branches, explore, import,
 safety, errors). Prompts (design-part, ...) walk whole jobs. Assemblies: place_component(),
 constrain(), assembly_check(), bom(). Variants: model_states(), branch(),
 evaluate(), optimise(). Does it hold: simulate(). STEP to a tree: recognize(), parametrize().
@@ -2652,8 +2652,8 @@ def library(action: str, doc: str = "", folder: str = "",
     the first in Application Options) under category, with keywords and
     description to find it by. add_family: the saved part (doc) as a part
     family: table is its sizes, CSV text or a CSV file, a row each, every
-    one built once before it is filed (ic://guide/assemblies has the
-    format). punches: every punch, the shipped ones and
+    one built once before it is filed (ic://guide/part-families
+    has the format). punches: every punch, the shipped ones and
     your own, and where yours are kept. add_punch: name, and shape
     (round, square, rect, obround, keyhole ...) with a, b, c, or sketch:
     a sketch of doc whose closed outline becomes the punch. remove_punch:

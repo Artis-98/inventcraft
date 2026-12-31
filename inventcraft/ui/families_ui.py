@@ -432,7 +432,7 @@ def sizer(parent, family: sp.Family, current: Optional[Dict[str, Any]] = None,
 # ------------------------------------------------------ the user's own
 
 SAME, TABLE, TYPED = "same", "table", "typed"
-HOW = ((SAME, "The same in every size"), (TABLE, "In the table"),
+HOW = ((SAME, "Does not vary"), (TABLE, "In the table"),
        (TYPED, "Typed when placing"))
 
 

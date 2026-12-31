@@ -376,6 +376,7 @@ When it is done, say what you built (the parameters, the requirements and their 
 - [Studio and appearances](guides/studio.md): Animations of an assembly, looked at and filmed to MP4; colours, textures and relief: the +making tool group.
 - [Recipes](guides/recipes.md): Proven plans for common jobs: a bracket, an electronics enclosure, a bearing housing, a two part spool on a stand, a welded frame; and the check and repair loop every one ends with.
 - [Model states](guides/model-states.md): A family of parts in one file: parameter, suppression and property variants.
+- [Part families](guides/part-families.md): One part and a table of its sizes in the library: list, place, change size, and make one from a part.
 - [Branches](guides/branches.md): Try a change in isolation: create, check in, diff, merge or discard; conflicts are refused.
 - [Explore: evaluate and optimise](guides/explore.md): Try variants without touching the part, and search for the lightest design that clears every requirement.
 - [Import: a STEP back into a tree](guides/import.md): recognize() reads a dumb solid's holes, bosses, patterns and fillets; parametrize() rebuilds it as an editable tree, or refuses.
