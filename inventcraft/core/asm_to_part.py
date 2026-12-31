@@ -15,6 +15,7 @@ from typing import Any, List, Optional, Tuple
 
 from . import fileformat, materials
 from .features import StoredBodyFeature, brep_bytes
+from .parts import BodyLooks
 
 
 def _children(shape) -> list:
@@ -37,7 +38,11 @@ def leaves(asm, include_hidden: bool = False
     def walk(shape, looks, label, members, depth):
         parts = _children(shape) if looks is not None else []
         if looks is None or len(parts) != len(looks):
-            out.append((label, shape, None))
+            out.append((label, shape, getattr(looks, "whole", None)))
+            return
+        if isinstance(looks, BodyLooks):
+            out.extend(("%s/%s" % (label, name), piece, look) for
+                       piece, look, name in zip(parts, looks, looks.names))
             return
         for k, (piece, look) in enumerate(zip(parts, looks)):
             member = members[k] if members and k < len(members) else ""
@@ -65,7 +70,11 @@ def leaves(asm, include_hidden: bool = False
                  library._members.get(library._key(path)) or [], 1)
         else:
             look = library.appearance(path) if path else None
-            out.append((label, placed, look))
+            solids = library.body_looks(path) if path else None
+            if solids is not None:
+                walk(placed, solids, label, [], 1)
+            else:
+                out.append((label, placed, look))
     return out
 
 

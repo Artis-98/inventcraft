@@ -1101,6 +1101,14 @@ def inspect(ws: Workspace, doc: str = "",
             out["contents"] = {"name": mp["contents"],
                                "g": round(mp["contents_g"], 3),
                                "empty_mass_g": round(mp["empty_mass_g"], 3)}
+        if m["solids"] > 1:
+            shared, _groups, whole = _overlaps(entry.document, shape, 5.0)
+            if shared:
+                out["overlaps"] = shared[:20]
+                out["overlap_note"] = (
+                    "%s: the volume and the mass count it twice%s" % (
+                        _pairs_said(shared), "" if whole else
+                        " (not every pair was looked at)"))
         out["rebuild"] = _report(entry.document)
     if printer and shape is not None:
         out["print"] = (_print_plan(entry, printer, up, filament)
@@ -1921,9 +1929,13 @@ def _summary(r: Dict[str, Any], d: Document) -> str:
         "build FAILED at op %d (%s): %s" % (
             r["error"]["at"]["index"], r["error"]["kind"],
             r["error"]["message"])
+    new = ["+%s" % c["name"] for c in r["created"] or r.get("would_create")
+           or []]
+    if len(new) > 8:
+        new = ["+%d features (%s ... %s)" % (
+            len(new), " ".join(new[:3]), new[-1])]
     made = " ".join(
-        ["+%s" % c["name"] for c in r["created"] or r.get("would_create")
-         or []]
+        new
         + ["~%s" % c["name"] for c in r["changed"] or r.get("would_change")
            or []]
         + ["-%s" % c["name"] for c in r["removed"] or r.get("would_remove")
@@ -1951,7 +1963,9 @@ def _summary(r: Dict[str, Any], d: Document) -> str:
         bits.append("waiting for trust: %s" % ", ".join(
             r["waiting_for_trust"]))
     if r.get("lint"):
-        bits.append("lint: %d" % len(r["lint"]))
+        n = len(r["lint"])
+        bits.append("%d number%s written out in several places (lint)"
+                    % (n, "" if n == 1 else "s"))
     if r.get("warnings"):
         # in words: "warnings: 1" told nobody that a cut had cut nothing
         first = str(r["warnings"][0])
@@ -2967,6 +2981,85 @@ def _assembly_review(check, findings, passed):
     return detail
 
 
+def _overlaps(d: Document, shape, seconds: float
+              ) -> Tuple[List[Dict[str, Any]], int, bool]:
+    """Which solids of a part share room and how much, how many groups the
+    solids are in when those that meet count as one, and whether every pair
+    was looked at in the time there was."""
+    import time
+    found = kernel.solids(shape)
+    names = []
+    for body in d.bodies:
+        own = kernel.solids(body.shape) if body.valid else []
+        names += [(s, body.name) for s in own]
+    called = [next((n for s, n in names if s.IsSame(one)),
+                   "solid %d" % (i + 1)) for i, one in enumerate(found)]
+    boxes = [kernel.bounding_box(s) for s in found]
+    group = list(range(len(found)))
+
+    def root(i):
+        while group[i] != i:
+            i = group[i]
+        return i
+
+    # along X, so solids far apart in a long row are never compared
+    order = sorted(range(len(found)), key=lambda i: boxes[i][0])
+    pairs = []
+    for n, i in enumerate(order):
+        a = boxes[i]
+        for j in order[n + 1:]:
+            b = boxes[j]
+            if b[0] > a[3] + 1e-3:
+                break
+            if all(a[k] <= b[k + 3] + 1e-3 and b[k] <= a[k + 3] + 1e-3
+                   for k in (1, 2)):
+                pairs.append((min(i, j), max(i, j)))
+    out, until, whole = [], time.monotonic() + seconds, True
+    for i, j in sorted(pairs):
+        if time.monotonic() > until:
+            whole = False
+            break
+        try:
+            shared = kernel.overlap(found[i], found[j])[1]
+        except kernel.KernelError:
+            shared = 0.0
+        if shared > 0.01:
+            out.append({"a": called[i], "b": called[j],
+                        "volume": round(shared, 3)})
+        if shared > 0.01 or root(i) != root(j) and \
+                kernel.distance_between(found[i], found[j]) < 1e-4:
+            group[root(i)] = root(j)
+    out.sort(key=lambda o: -o["volume"])
+    return out, len({root(i) for i in range(len(found))}), whole
+
+
+def _pairs_said(overlaps) -> str:
+    return "; ".join("%s and %s share %s mm³" % (
+        o["a"], o["b"], _fmt(o["volume"])) for o in overlaps[:4]) + (
+            " and %d more" % (len(overlaps) - 4) if len(overlaps) > 4 else "")
+
+
+def _solids_said(d: Document, shape) -> List[str]:
+    """What there is to say about a part of several solids, looked at."""
+    solids = len(kernel.solids(shape))
+    overlaps, groups, whole = _overlaps(d, shape, 20.0)
+    said = []
+    if overlaps:
+        said.append("solids run into each other: %s. The volume and the "
+                    "mass count that twice; join them, or cut one with the "
+                    "other" % _pairs_said(overlaps))
+    if not whole:
+        said.append("%d separate solids, too many that come close to look "
+                    "at every pair: some may touch or overlap" % solids)
+    elif groups > 1:
+        said.append("%d separate solids: something does not touch, unless "
+                    "several bodies were meant" % solids)
+    elif not overlaps:
+        said.append("%d solids that touch and are not joined, unless "
+                    "several bodies were meant" % solids)
+    return said
+
+
 def _only_hinges(d: Document) -> List[str]:
     """The print-in-place hinges a part's bodies come from, when every
     one is a leaf of such a hinge and whole: those are apart on purpose.
@@ -3010,9 +3103,7 @@ def self_check(ws: Workspace, doc: str = "") -> Dict[str, Any]:
                 passed.append("%d solids, the leaves of %s"
                               % (solids, ", ".join(hinges)))
             elif solids > 1:
-                findings.append("%d separate solids: something does not "
-                                "touch, unless several bodies were meant"
-                                % solids)
+                findings.extend(_solids_said(d, shape))
             else:
                 passed.append("one solid")
         crossing = [w for w in getattr(d.last_report, "warnings", [])

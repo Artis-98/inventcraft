@@ -1586,7 +1586,11 @@ class Viewport(QtWidgets.QWidget):
         compound.
         """
         from OCP.TopoDS import TopoDS_Iterator
+        from ..core.parts import BodyLooks
 
+        if isinstance(looks, BodyLooks) and not looks.fit(shape):
+            yield shape, looks.whole
+            return
         children = TopoDS_Iterator(shape)
         for look in looks:
             if not children.More():
