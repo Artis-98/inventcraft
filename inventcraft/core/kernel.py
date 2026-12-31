@@ -5963,6 +5963,13 @@ def shell(shape: TopoDS_Shape, open_faces: Sequence[TopoDS_Face],
         if hollowed(result):
             return check(result, "Shell")
 
+    # A square running out into a circle: its corners fade on the way, and
+    # neither way finds where the offset sides cross, however thin the wall
+    from . import shellring
+    result = shellring.shell(shape, open_faces, t)
+    if result is not None and hollowed(result):
+        return check(result, "Shell")
+
     raise KernelError(
         "shell failed - the wall is probably too thick for the smallest "
         "feature on the body%s" % (": %s" % last_error if last_error else ""))
