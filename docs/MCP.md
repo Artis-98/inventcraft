@@ -404,7 +404,11 @@ page = assembly_tool(action="verify", doc=doc, args={"limit": 25})
   and access separately. Planning writes no hardware files. Placement can
   write library parts.
 - **verify** tests visible active bodies, optionally only pairs involving
-  `component`. The time budget in seconds bounds the narrow phase. Check
+  `component` or several `components`, or only those between them and
+  `against`. With `moves`, such as `{"move": [0, 0, 5], "turn": 30, "axis":
+  "Z", "about": [0, 0, 0]}`, it tries the chosen components, as one, at each
+  place, turned first and then moved from where they are, and answers the
+  overlap at each under `moves`. The assembly itself does not change. The time budget in seconds bounds the narrow phase. Check
   `excluded`, accumulate `pairs` and `failed` from all pages and follow
   `assembly_tool(**page["resume"])` until complete. A preview checks at
   most 25 candidate pairs involving the selected components for up to

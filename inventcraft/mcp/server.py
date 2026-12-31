@@ -2252,8 +2252,13 @@ def assembly_tool(action: str, doc: str = "", dry_run: bool = False,
       Symmetric patterns may have several valid orientations. Review first.
     bolt_plan {component, port?, kind?, size?, washers?} plans only. Choose
       one mouth per hole. Review the stack before using placement.
-    verify {component?, budget? seconds (30), limit? pairs (1000)} interference
-      on visible bodies. Follow resume until complete. Collect failures and pairs from every page.
+    verify {component? | components?, against?, budget? seconds (30), limit?
+      pairs (1000)} interference on visible bodies: all, or only the chosen
+      ones with the rest (or with against). Follow resume until complete.
+      Collect failures and pairs from every page. With moves [{move?
+      [x, y, z], turn? degrees, axis?, about?, name?}] it tries the chosen
+      ones, as one, at each place counted from where they are, and answers
+      the overlap there; nothing moves. For a twist lock, a lid, a snap.
     Pass args.revision to reject stale plans and args.compact=true for
     before/after motion (first ten changed poses) instead of all components.
     Existing actions (ports, drive, keepouts, clashes, check and calc read):

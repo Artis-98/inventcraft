@@ -1593,7 +1593,8 @@ def _within(view, shown) -> List[Tuple[Any, Any]]:
 def find_interference(d: AssemblyDocument, min_volume: float = 0.01,
                       budget: float = 45.0, start: int = 0,
                       allow: Any = None, progress=None,
-                      cancelled=None, pair_limit=None, focus=None) -> Dict[str, Any]:
+                      cancelled=None, pair_limit=None, focus=None,
+                      against=None, moved=None) -> Dict[str, Any]:
     """Which placed components share volume, and how much.
 
     The pairs whose boxes meet are numbered in a fixed order. A check
@@ -1601,6 +1602,11 @@ def find_interference(d: AssemblyDocument, min_volume: float = 0.01,
     one of any size can be finished. An overlap that matches a pair in
     ``allow`` is meant: it is reported apart and is not a fault. So is a
     library screw's thread in the hole tapped for it, under ``threads``.
+
+    ``focus`` (ids) keeps to the pairs one of them is in. With ``against``
+    (ids) the other has to be one of those. ``moved``, a location in the
+    assembly, tries the ones in ``focus`` there, as one, without moving
+    them: they are then only tested against the others.
     """
     from ..core.asmcheck import fasteners_in, in_thread
     from ..core.leaves import flat
@@ -1611,7 +1617,12 @@ def find_interference(d: AssemblyDocument, min_volume: float = 0.01,
     used = set()
     live = [o for o in d.active() if o.shape is not None and o.visible
             and not o.reference]
-    placed = {o.id: o.placed() for o in live}
+    placed = {o.id: o.placed().Moved(moved) if moved is not None
+              and o.id in focus else o.placed() for o in live}
+    if moved is not None:
+        against = {o.id for o in live} if against is None else set(against)
+        against -= set(focus)
+        screws = {}             # where a thread is, is where it was
     boxes = {i: kernel.bounding_box(s) for i, s in placed.items()
              if s is not None}
     names = {o.id: o.name for o in live}
@@ -1628,6 +1639,9 @@ def find_interference(d: AssemblyDocument, min_volume: float = 0.01,
         later = (ids[i + 1:] if focus is None or a in focus else
                  [ids[j] for j in selected if j > i])
         for b in later:
+            if against is not None and not (a in focus and b in against
+                                            or b in focus and a in against):
+                continue
             bb = boxes[b]
             if (ba[3] < bb[0] + 1e-6 or bb[3] < ba[0] + 1e-6
                     or ba[4] < bb[1] + 1e-6 or bb[4] < ba[1] + 1e-6
@@ -1699,7 +1713,7 @@ def find_interference(d: AssemblyDocument, min_volume: float = 0.01,
         else:
             # a sub-assembly is opened, to say which part of it, and to
             # know a screw in it for one
-            deep = None if (a, b) in within else _opened(
+            deep = None if (a, b) in within or moved is not None else _opened(
                 d, a, b, min_volume, opened)
             if deep:
                 faults = [x for x in deep if not any(
