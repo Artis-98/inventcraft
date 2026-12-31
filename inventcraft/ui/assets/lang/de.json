@@ -1524,6 +1524,8 @@
 "Go back up one level": "Eine Ebene zurück",
 "Offset the other way": "In die andere Richtung versetzen",
 "Sheet Metal Defaults": "Blechvorgaben",
+"Real arcs (G2 and G3)": "Echte Bögen (G2 und G3)",
+"Round cuts as arcs instead of many short lines. Only for a controller that reads G2 and G3 with I and J from the start of the arc. Kept with the process, for every sheet.": "Runde Schnitte als Bögen statt vieler kurzer Linien. Nur für eine Steuerung, die G2 und G3 mit I und J vom Bogenanfang aus liest. Wird beim Verfahren gespeichert, für jede Tafel.",
 "This tool can plunge": "Dieses Werkzeug kann eintauchen",
 "the way it was drawn": "so wie es gezeichnet wurde",
 "Add a property column": "Eigenschaftsspalte hinzufügen",

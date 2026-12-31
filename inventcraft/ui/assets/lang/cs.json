@@ -1524,6 +1524,8 @@
     "Go back up one level": "O úroveň výš",
     "Offset the other way": "Odsadit na druhou stranu",
     "Sheet Metal Defaults": "Výchozí hodnoty plechu",
+    "Real arcs (G2 and G3)": "Skutečné oblouky (G2 a G3)",
+    "Round cuts as arcs instead of many short lines. Only for a controller that reads G2 and G3 with I and J from the start of the arc. Kept with the process, for every sheet.": "Kruhové řezy jako oblouky místo mnoha krátkých čar. Jen pro řídicí systém, který čte G2 a G3 s I a J od začátku oblouku. Ukládá se s procesem, pro všechny tabule.",
     "This tool can plunge": "Nástroj umožňuje zanoření",
     "the way it was drawn": "podle směru kreslení",
     "Add a property column": "Přidat sloupec vlastnosti",

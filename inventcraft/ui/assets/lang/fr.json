@@ -1524,6 +1524,8 @@
 "Go back up one level": "Remonter d'un niveau",
 "Offset the other way": "Décaler de l'autre côté",
 "Sheet Metal Defaults": "Valeurs par défaut de tôlerie",
+"Real arcs (G2 and G3)": "Vrais arcs (G2 et G3)",
+"Round cuts as arcs instead of many short lines. Only for a controller that reads G2 and G3 with I and J from the start of the arc. Kept with the process, for every sheet.": "Coupes rondes en arcs au lieu de nombreuses petites lignes. Seulement pour une commande qui lit G2 et G3 avec I et J depuis le début de l'arc. Conservé avec le procédé, pour toutes les tôles.",
 "This tool can plunge": "Cet outil peut plonger",
 "the way it was drawn": "tel qu'il a été dessiné",
 "Add a property column": "Ajouter une colonne de propriété",

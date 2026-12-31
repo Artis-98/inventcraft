@@ -1524,6 +1524,8 @@
 "Go back up one level": "Wróć o poziom wyżej",
 "Offset the other way": "Odsuń w drugą stronę",
 "Sheet Metal Defaults": "Ustawienia domyślne blachy",
+"Real arcs (G2 and G3)": "Prawdziwe łuki (G2 i G3)",
+"Round cuts as arcs instead of many short lines. Only for a controller that reads G2 and G3 with I and J from the start of the arc. Kept with the process, for every sheet.": "Okrągłe cięcia jako łuki zamiast wielu krótkich linii. Tylko dla sterownika, który czyta G2 i G3 z I i J od początku łuku. Zapisywane z procesem, dla każdego arkusza.",
 "This tool can plunge": "To narzędzie może się zagłębiać",
 "the way it was drawn": "tak jak zostało narysowane",
 "Add a property column": "Dodaj kolumnę właściwości",

@@ -1524,6 +1524,8 @@
 "Go back up one level": "返回上一级",
 "Offset the other way": "向另一侧偏移",
 "Sheet Metal Defaults": "钣金默认值",
+"Real arcs (G2 and G3)": "真圆弧 (G2 和 G3)",
+"Round cuts as arcs instead of many short lines. Only for a controller that reads G2 and G3 with I and J from the start of the arc. Kept with the process, for every sheet.": "圆形切割以圆弧输出，而不是许多短直线。仅适用于能读取 G2 和 G3 且 I、J 从圆弧起点算起的控制器。随工艺保存，用于所有板材。",
 "This tool can plunge": "此刀具可垂直下刀",
 "the way it was drawn": "按绘制方式",
 "Add a property column": "添加属性列",

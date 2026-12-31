@@ -1522,6 +1522,8 @@
 "Go back up one level": "Voltar um nível",
 "Offset the other way": "Deslocar para o outro lado",
 "Sheet Metal Defaults": "Padrões de chapa de metal",
+"Real arcs (G2 and G3)": "Arcos reais (G2 e G3)",
+"Round cuts as arcs instead of many short lines. Only for a controller that reads G2 and G3 with I and J from the start of the arc. Kept with the process, for every sheet.": "Cortes redondos como arcos em vez de muitas linhas curtas. Só para um controlador que leia G2 e G3 com I e J a partir do início do arco. Fica guardado com o processo, para todas as chapas.",
 "This tool can plunge": "Esta ferramenta pode mergulhar",
 "the way it was drawn": "do jeito que foi desenhado",
 "Add a property column": "Adicionar uma coluna de propriedade",

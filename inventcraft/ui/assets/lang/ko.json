@@ -1524,6 +1524,8 @@
 "Go back up one level": "한 수준 위로 돌아가기",
 "Offset the other way": "반대쪽으로 간격띄우기",
 "Sheet Metal Defaults": "판금 기본값",
+"Real arcs (G2 and G3)": "실제 원호 (G2 및 G3)",
+"Round cuts as arcs instead of many short lines. Only for a controller that reads G2 and G3 with I and J from the start of the arc. Kept with the process, for every sheet.": "둥근 절단을 여러 짧은 선 대신 원호로 씁니다. 원호 시작점 기준 I와 J로 G2와 G3를 읽는 컨트롤러에만 사용하십시오. 공정과 함께 저장되어 모든 시트에 적용됩니다.",
 "This tool can plunge": "이 공구는 수직으로 파고들 수 있음",
 "the way it was drawn": "그린 방향대로",
 "Add a property column": "특성 열 추가",

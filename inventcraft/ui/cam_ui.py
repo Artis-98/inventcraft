@@ -130,6 +130,16 @@ class SheetDialog(QtWidgets.QDialog):
             "so the path is offset by half the cut's width")
         self.process.currentIndexChanged.connect(self._process_picked)
         form.add("Process", self.process)
+        self.arcs = QtWidgets.QCheckBox("Real arcs (G2 and G3)")
+        self.arcs.setToolTip(
+            "Round cuts as arcs instead of many short lines. Only for a "
+            "controller that reads G2 and G3 with I and J from the start of "
+            "the arc. Kept with the process, for every sheet.")
+        # what was ticked here, by process: written on OK
+        self._arcs_of: Dict[str, bool] = {}
+        self._arcs_for = ""
+        self.arcs.toggled.connect(self._arcs_ticked)
+        form.add("", self.arcs)
         self.diameter = field("Tool diameter", self.doc.tool_diameter, "mm")
         self.lead = field("Lead in / out", self.doc.lead_length, "mm")
 
@@ -163,6 +173,17 @@ class SheetDialog(QtWidgets.QDialog):
         self._updating = False
         self._changed()
 
+    def _arcs_ticked(self, on: bool) -> None:
+        self._arcs_of[self._arcs_for] = on
+
+    def _show_arcs(self) -> None:
+        """The tick of the process the sheet is cut with now."""
+        used = self.doc.cutting_process()
+        self._arcs_for = used.name
+        self.arcs.blockSignals(True)
+        self.arcs.setChecked(self._arcs_of.get(used.name, used.arcs is True))
+        self.arcs.blockSignals(False)
+
     def _process_picked(self) -> None:
         if self._updating or self._closed:
             return
@@ -188,6 +209,7 @@ class SheetDialog(QtWidgets.QDialog):
         doc.tool_plunge = self.plunge.isChecked()
         doc.modified = True
 
+        self._show_arcs()
         report = self.controller.rebuild()
         if not self.plunge.isChecked() and doc.leads() <= 0:
             self.note.setStyleSheet("color: %s;" % C.warn)
@@ -203,6 +225,14 @@ class SheetDialog(QtWidgets.QDialog):
 
     def commit(self) -> None:
         self._changed()
+        from ..core import gcode
+        try:
+            for name, on in self._arcs_of.items():
+                gcode.set_arcs(name, on)
+        except (OSError, ValueError) as exc:
+            QtWidgets.QMessageBox.warning(
+                self, "Sheet and Tool",
+                "The setting for arcs could not be kept: %s" % exc)
         self._closed = True
         self.close()
 

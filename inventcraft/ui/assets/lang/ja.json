@@ -1524,6 +1524,8 @@
 "Go back up one level": "1 つ上のレベルに戻る",
 "Offset the other way": "逆方向にオフセット",
 "Sheet Metal Defaults": "板金の既定値",
+"Real arcs (G2 and G3)": "実際の円弧 (G2 と G3)",
+"Round cuts as arcs instead of many short lines. Only for a controller that reads G2 and G3 with I and J from the start of the arc. Kept with the process, for every sheet.": "丸い切断を多数の短い線ではなく円弧で出力します。円弧の始点からの I と J で G2 と G3 を読める制御装置だけで使えます。加工方法と一緒に保存され、すべてのシートに使われます。",
 "This tool can plunge": "このツールはプランジ可能",
 "the way it was drawn": "描いたとおり",
 "Add a property column": "プロパティ列を追加",

@@ -1524,6 +1524,8 @@
 "Go back up one level": "На уровень вверх",
 "Offset the other way": "Сместить в другую сторону",
 "Sheet Metal Defaults": "Параметры листового металла",
+"Real arcs (G2 and G3)": "Настоящие дуги (G2 и G3)",
+"Round cuts as arcs instead of many short lines. Only for a controller that reads G2 and G3 with I and J from the start of the arc. Kept with the process, for every sheet.": "Круглые резы дугами вместо множества коротких линий. Только для контроллера, который читает G2 и G3 с I и J от начала дуги. Хранится вместе с процессом, для всех листов.",
 "This tool can plunge": "Этот инструмент может врезаться",
 "the way it was drawn": "как было нарисовано",
 "Add a property column": "Добавить столбец свойства",
