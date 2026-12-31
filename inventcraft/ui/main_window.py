@@ -2177,6 +2177,10 @@ class MainWindow(QtWidgets.QMainWindow):
                       "a category and words to find it by, so Place from "
                       "Library finds it by need").clicked.connect(
             lambda: self.add_to_library())
+        panel.add_big("frame_library", "Part\nFamily",
+                      "One part in many sizes: choose what varies, fill in "
+                      "a table, and place any size from your library"
+                      ).clicked.connect(lambda: self.make_part_family())
 
         panel = manage.add_panel("Versions")
         panel.add_big("versions", "Versions",
@@ -4569,6 +4573,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self.assembly_ui.place_standard(dialog.chosen)
         elif dialog.chosen_file:
             self.assembly_ui.place_library_file(dialog.chosen_file)
+        elif dialog.edit_family:
+            if self.open_path(dialog.edit_family):
+                self.make_part_family()
 
     def new_part_for_assembly(self) -> None:
         """Start a part in its own tab, to be placed in this assembly."""
@@ -7349,6 +7356,25 @@ class MainWindow(QtWidgets.QMainWindow):
                                    keywords)
         self.status_message.setText("In the library: %s" % target)
         return target
+
+    def make_part_family(self, run: bool = True):
+        """The open part as a part family: the window its table is filled
+        in, filed in a library folder of your own from there."""
+        from .families_ui import FamilyEditor
+
+        if not self.in_part or not self.document.path:
+            QtWidgets.QMessageBox.information(
+                self, "Part Family", "Save the part first.")
+            return None
+        dialog = FamilyEditor(self, self.document)
+        if run:
+            dialog.exec()
+            if dialog.filed is not None:
+                self.status_message.setStyleSheet("")
+                self.status_message.setText(
+                    "%s is in the library, %d sizes." % (
+                        dialog.filed.name, len(dialog.filed.rows)))
+        return dialog
 
     def new_punch(self):
         from ..core.punches import PunchFeature

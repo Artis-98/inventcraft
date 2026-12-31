@@ -229,6 +229,7 @@ class _Folder:
         self.families: List[sp.Family] = []
         self.files: List[str] = []
         self.about = ""
+        self.shows = None               # the Standards filter, on disk too
         # a folder of your own: read from disk when it is first opened
         self.disk = disk
         self.loaded = not disk
@@ -251,11 +252,21 @@ class _Folder:
         except OSError:
             self.about = "This folder cannot be read: %s" % self.disk
             return
+        from ..core import families as tables
+        found = tables.in_folder(self.disk)
+        # one with the id of another is in left_out, with the reason
+        used = {fam.path for fam in tables.library()}
+        found = [fam for fam in found if fam.path in used]
+        backbones = {os.path.normcase(fam.backbone) for fam in found}
+        self.families = [sp.listed(fam) for fam in found
+                         if self.shows is None or self.shows(fam.standard)]
         for entry in entries:
             if entry.name.startswith(".") or entry.name == "OldVersions":
                 continue
             if entry.is_dir():
-                self.folder(entry.name, entry.path)
+                self.folder(entry.name, entry.path).shows = self.shows
+            elif os.path.normcase(os.path.abspath(entry.path)) in backbones:
+                continue            # it is there as its family
             elif sp.placeable(entry.name):
                 self.files.append(entry.path)
 
@@ -284,7 +295,9 @@ def library_tree(own: Optional[List[str]] = None,
     if own is None:
         own = list(prefs.prefs().library_folders)
     root = _Folder("Library", "")
-    for fam in sp.families():
+    for fam in sp.families(fresh=True):
+        if fam.table is not None and fam.table.own:
+            continue                    # under My Folders, where it is
         if shows is not None and not shows(fam.standard):
             continue
         here = root
@@ -306,7 +319,7 @@ def library_tree(own: Optional[List[str]] = None,
         name = os.path.basename(os.path.normpath(path)) or path
         while name in mine.folders:
             name += " (2)"
-        mine.folder(name, path)
+        mine.folder(name, path).shows = shows
     for category, shelves in COMING_SHELVES:
         for name, about in shelves:
             root.folder(category).folder(name).about = about
@@ -354,9 +367,11 @@ class LibraryDialog(QtWidgets.QDialog):
         self.place_file = False
         self.chosen: Optional[Dict[str, Any]] = None
         self.chosen_file = ""
+        self.edit_family = ""           # the backbone of one to change
         from .standards_filter import StandardsFilter
         self.standards = StandardsFilter(self)
-        self.standards.set_standards(f.standard for f in sp.families())
+        self.standards.set_standards(f.standard for f in
+                                     sp.families(fresh=True))
         self.standards.changed.connect(self._filtered)
         self.root = library_tree(shows=self.standards.shows)
         self.current = self.root
@@ -429,6 +444,10 @@ class LibraryDialog(QtWidgets.QDialog):
         self.about.setStyleSheet("color: %s;" % C.text_dim)
         right.addWidget(self.view, 1)
         right.addWidget(self.about)
+        self.wrong = QtWidgets.QLabel("", side)
+        self.wrong.setWordWrap(True)
+        self.wrong.setProperty("error", True)
+        right.addWidget(self.wrong)
         split.addWidget(self.tree)
         split.addWidget(side)
         split.setStretchFactor(1, 1)
@@ -450,6 +469,10 @@ class LibraryDialog(QtWidgets.QDialog):
             "Take this folder out of the library; nothing on disk is "
             "touched")
         self.remove_folder.clicked.connect(self._remove_folder)
+        self.change = QtWidgets.QPushButton("Edit Family...", self)
+        self.change.setToolTip("Open this family's part and its table of "
+                               "sizes")
+        self.change.clicked.connect(self._edit_family)
         self.place = QtWidgets.QPushButton(icons.icon("library", 16),
                                            "Place...", self)
         self.place.setToolTip("Place what is picked: a family through its "
@@ -461,6 +484,7 @@ class LibraryDialog(QtWidgets.QDialog):
         buttons.addWidget(self.from_file)
         buttons.addWidget(self.add_folder)
         buttons.addWidget(self.remove_folder)
+        buttons.addWidget(self.change)
         buttons.addStretch(1)
         buttons.addWidget(self.place)
         buttons.addWidget(close)
@@ -497,9 +521,36 @@ class LibraryDialog(QtWidgets.QDialog):
         hit = self.hits[index]
         if hit.path:
             self.chosen_file = hit.path
+        elif self._asks(hit.spec):
+            return
         else:
             self.chosen = dict(hit.spec)
         self.accept()
+
+    def _asks(self, spec: Dict[str, Any]) -> bool:
+        """A family with values of the user's own is asked for them, on
+        the size found; anything else is placed as it is."""
+        family = sp.family(spec["family"])
+        if family.table is None or not family.table.free:
+            return False
+        self._size(family, spec)
+        return True
+
+    def _say_wrong(self) -> None:
+        """The families left out of the library, and why."""
+        from ..core import families as tables
+
+        lines = ["%s: %s" % (os.path.basename(path), why)
+                 for path, why in sorted(tables.left_out.items())]
+        text = ""
+        if lines:
+            text = "Left out of the library: " + "; ".join(lines[:2])
+            if len(lines) > 2:
+                text += "; and %d more" % (len(lines) - 2)
+        self.wrong.setText(text)
+        self.wrong.setToolTip("\n".join("%s: %s" % kv for kv in sorted(
+            tables.left_out.items())))
+        self.wrong.setVisible(bool(text))
 
     # -- the folders -------------------------------------------------------
 
@@ -573,7 +624,10 @@ class LibraryDialog(QtWidgets.QDialog):
         from .profile_preview import family_icon
         for fam in folder.families:
             picture = None
-            if fam.kind == sp.PROFILE:
+            if fam.table is not None:
+                from .families_ui import family_icon as own_icon
+                picture = own_icon(fam.table)
+            elif fam.kind == sp.PROFILE:
                 from ..core import frames
                 try:
                     picture = family_icon(frames.family(fam.id), 40)
@@ -603,6 +657,7 @@ class LibraryDialog(QtWidgets.QDialog):
                                else "%s\n\n%s" % (folder.about, COMING))
         else:
             self.about.setText("")
+        self._say_wrong()
         self._picked(None)
 
     def _own_root(self, folder: _Folder) -> Optional[str]:
@@ -631,7 +686,17 @@ class LibraryDialog(QtWidgets.QDialog):
         elif entry.data(ROLE_PATH) is not None:
             self.open_folder(entry.data(ROLE_PATH))
 
+    def _edit_family(self) -> None:
+        family_id = self.selected_family()
+        table = sp.family(family_id).table if family_id else None
+        if table is not None and table.own:
+            self.edit_family = table.backbone
+            self.accept()
+
     def _picked(self, entry, _previous=None) -> None:
+        picked = entry.data(ROLE_FAMILY) if entry is not None else None
+        table = sp.family(picked).table if picked else None
+        self.change.setVisible(table is not None and table.own)
         if entry is not None and entry.data(ROLE_HIT) is not None:
             hit = self.hits[int(entry.data(ROLE_HIT))]
             self.place.setEnabled(True)
@@ -681,7 +746,13 @@ class LibraryDialog(QtWidgets.QDialog):
         family_id = self.selected_family()
         if not family_id:
             return
-        dialog = StandardPartDialog(self, sp.family(family_id))
+        self._size(sp.family(family_id))
+
+    def _size(self, family: sp.Family,
+              current: Optional[Dict[str, Any]] = None) -> None:
+        from .families_ui import sizer
+
+        dialog = sizer(self, family, current)
         self._sizer = dialog
         if dialog.exec() == QtWidgets.QDialog.Accepted and dialog.chosen:
             self.chosen = dialog.chosen

@@ -2902,7 +2902,7 @@ class AssemblyController(QtCore.QObject):
         """Inventor's Change Size: the library's size window again, on a
         placed standard part, and the part swapped for the new size."""
         from ..core import standard_parts
-        from .library_dialog import StandardPartDialog
+        from .families_ui import sizer
 
         doc = self.document
         occurrence = doc.occurrence(occurrence_id) if doc else None
@@ -2912,22 +2912,25 @@ class AssemblyController(QtCore.QObject):
         if not current:
             return False
         if chosen is None:
+            standard_parts.part_families(fresh=True)
             try:
                 family = standard_parts.family(current["family"])
             except KeyError:
                 QtWidgets.QMessageBox.warning(
                     self.host, "Change Size",
-                    "Its family is no longer in the library.")
+                    "Its family is no longer in the library. The part stays "
+                    "as it is.")
                 return False
-            dialog = StandardPartDialog(self.host, family, current["size"],
-                                        current.get("length", 0.0), "OK")
+            dialog = sizer(self.host, family, current, "OK")
             self._sizer = dialog
             accepted = dialog.exec() == QtWidgets.QDialog.Accepted
             self._sizer = None
             if not accepted or not dialog.chosen:
                 return False
             chosen = dialog.chosen
-        if chosen == current:
+        if standard_parts.same(chosen, current) \
+                and not standard_parts.outdated(
+                    doc.component_path(occurrence), chosen):
             return False
         folder = self.library_folder() or os.path.dirname(
             doc.component_path(occurrence))

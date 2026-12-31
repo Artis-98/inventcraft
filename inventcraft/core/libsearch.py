@@ -24,6 +24,10 @@ The words it reads:
     over, above, at least, min, more than
                     the next number is the least
 
+Part families (families.py) are found by the words of their names, the
+values of their columns, "cylinder bore 32 stroke 100", and their order
+numbers.
+
 Your own parts are in it as well: ``promote`` files one of your parts in
 a library folder of yours with a category and words to find it by, kept
 in that folder's library.json, and ``search`` looks there too.
@@ -31,12 +35,14 @@ in that folder's library.json, and ``search`` looks there too.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shutil
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from . import families as tables
 from . import standard_parts as sp
 
 # what a word says the part is: words, and the families' kinds or ids or
@@ -291,13 +297,98 @@ def _within(value: float, bound: Tuple[float, float], loose: float) -> bool:
     return lo - 1e-6 <= value <= hi + 1e-6
 
 
+def _family_hits(text: str, want: Want) -> List[Hit]:
+    """The sizes of part families that the words ask for: an order number
+    by itself, or the family by a word of its name with the values of its
+    columns, "cylinder bore 32 stroke 100 foot"."""
+    low = " ".join(text.lower().split())
+    bare = " %s " % re.sub(r"[^\w.]+", " ", low)
+    tokens = set(bare.split())
+    # what is left once the numbers have been given to their columns
+    out: List[Hit] = []
+    for listed in sp.part_families():
+        fam = listed.table
+        about = " ".join((fam.name, fam.standard, fam.category, fam.keywords,
+                          fam.id)).lower()
+        words = set(re.findall(r"\w+", about))
+        named = [w for w in want.words if w in words or any(
+            v.startswith(w) or (len(v) > 3 and w.startswith(v))
+            for v in words)]
+        order = fam.order_column()
+        ordered = []
+        for row in fam.rows if order else ():
+            number = str(row[order]).lower()
+            squeezed = " %s " % re.sub(r"[^\w.]+", " ", number)
+            if number and len(number) > 2 and (
+                    low == number or squeezed in bare):
+                ordered.append(row["size"])
+        if not named and not ordered:
+            continue
+        # "bore 32" and "32 mm bore": what a column has to be
+        asked: Dict[str, float] = {}
+        for column in [f.name for f in fam.free] + fam.columns:
+            if column.startswith((tables.ON, tables.PROP)):
+                continue
+            name = re.escape(column.lower())
+            m = re.search(r"\b%s\s*(?:of\s*)?%s" % (name, _NUM), low) \
+                or re.search(r"%s%s\s*%s\b" % (_NUM, _UNIT, name), low)
+            if m:
+                asked[column] = _num(m.group(1))
+        frees = {f.name: f for f in fam.free}
+        for row in fam.rows:
+            if ordered and row["size"] not in ordered:
+                continue
+            if any(k in row and k not in frees and row[k] != v
+                   for k, v in asked.items()):
+                continue
+            values, fits, why = {}, True, []
+            for free in fam.free:
+                if free.name in asked:
+                    least, most = free.limits(row)
+                    value = asked[free.name]
+                    if free.step and least <= value <= most:
+                        # the next one there is, never a shorter one
+                        value = min(most, least + free.step * math.ceil(
+                            (value - least) / free.step - 1e-9))
+                    fits = fits and least <= value <= most
+                    values[free.name] = value
+            if not fits:
+                continue
+            score = 10.0 * len(named) + (100.0 if ordered else 0.0) \
+                + 5.0 * len(asked)
+            for column in fam.choices():
+                value = row.get(column)
+                if isinstance(value, str) and column != "size":
+                    if value.lower() in tokens:
+                        score += 5.0
+                    why.append("%s %s" % (column, value))
+                elif column in asked:
+                    why.append("%s %g" % (column, value))
+            if _names(bare, str(row["size"])) \
+                    or str(row["size"]).lower() in tokens:
+                score += 5.0
+            if ordered:
+                why.insert(0, "%s %s" % (order[len(tables.PROP):],
+                                         row[order]))
+            try:
+                spec = sp.spec(fam.id, row["size"], values=values)
+            except (KeyError, ValueError):
+                continue
+            out.append(Hit(spec, sp.description(spec), fam.id,
+                           listed.category, ", ".join(why),
+                           score - 0.01 * len(out)))
+    return out
+
+
 def search(text: str, limit: int = 30, own: Optional[Sequence[str]] = None
            ) -> List[Hit]:
     """Every library size that does what the sentence asks, best first."""
     want = read(text)
     hits: List[Hit] = []
     low = " %s " % re.sub(r"[^a-z0-9.]+", " ", text.lower())
-    for fam in sp.families():
+    for fam in sp.families(fresh=True):
+        if fam.table is not None:
+            continue                    # by its own columns, below
         if not _matches_kind(fam, want.kinds):
             continue
         if not want.kinds and not want.size and not want.limits:
@@ -362,6 +453,7 @@ def search(text: str, limit: int = 30, own: Optional[Sequence[str]] = None
                 - closeness - 0.01 * len(hits)
             hits.append(Hit(spec, sp.description(spec), fam.id,
                             fam.category, ", ".join(why), score))
+    hits += _family_hits(text, want)
     for hit in _own_hits(want, own):
         hits.append(hit)
     hits.sort(key=lambda h: -h.score)
@@ -416,6 +508,18 @@ def promote(part_path: str, folder: str, category: str = "My Parts",
     return target
 
 
+def list_family(folder: str, fam: Any, table: str) -> None:
+    """A family filed in a library folder, written in its library.json
+    beside the parts.  A version that knows no families reads past it."""
+    index = _index(folder)
+    key = os.path.relpath(table, folder).replace(os.sep, "/")
+    index.setdefault("families", {})[key] = {
+        "id": fam.id, "name": fam.name, "category": fam.category,
+        "keywords": fam.keywords, "sizes": len(fam.rows)}
+    with open(os.path.join(folder, INDEX), "w", encoding="utf-8") as fh:
+        json.dump(index, fh, indent=1, sort_keys=True)
+
+
 def own_parts(folders: Optional[Sequence[str]] = None
               ) -> List[Tuple[str, Dict[str, Any]]]:
     """Every promoted part in your library folders: (path, its entry)."""
@@ -433,7 +537,11 @@ def own_parts(folders: Optional[Sequence[str]] = None
 
 def _own_hits(want: Want, folders) -> List[Hit]:
     out = []
+    # filed as a part first and as a family since: it is found as that
+    backbones = {os.path.normcase(fam.backbone) for fam in tables.library()}
     for path, entry in own_parts(folders):
+        if os.path.normcase(os.path.abspath(path)) in backbones:
+            continue
         text = " ".join(str(entry.get(k, "")) for k in
                         ("category", "keywords", "description",
                          "part_number")).lower() + " " + \
