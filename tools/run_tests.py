@@ -124,25 +124,52 @@ def show_panel():
         pass
 
 
+def _windows_environment() -> dict:
+    """One workspace per attempt, even for retries and concurrent workers."""
+    folder = tempfile.mkdtemp(prefix="ic-run-")
+    env = os.environ.copy()
+    env.update(TEMP=folder, TMP=folder,
+               INVENTCRAFT_SETTINGS_ORG=os.path.basename(folder))
+    for key, name in (("INVENTCRAFT_CONFIG_DIR", "config"),
+                      ("INVENTCRAFT_DOCUMENTS", "documents"),
+                      ("INVENTCRAFT_TEMPLATES_DIR", "templates"),
+                      ("APPDATA", "app"), ("LOCALAPPDATA", "local")):
+        env[key] = os.path.join(folder, name)
+        os.mkdir(env[key])
+    return env
+
+
 def run(name: str, timeout: float) -> tuple:
     path = os.path.join(ROOT, "tests", name if name.endswith(".py")
                         else name + ".py")
-    log = os.path.join(tempfile.gettempdir(),
-                       "ic-test-%s.log" % os.path.basename(path)[:-3])
     began = time.time()
+    env = None
     if sys.platform == "win32":
+        env = _windows_environment()
+        log = os.path.join(env["TEMP"], os.path.basename(path)[:-3] + ".log")
         command = [PY, os.path.join(ROOT, "tools", "hidden_run.py"),
                    "--timeout", str(timeout), "--log", log, "--",
                    PY, "-u", path]
     else:
         command = ["xvfb-run", "-a", PY, "-u", path]
-    done = subprocess.run(command, cwd=ROOT, capture_output=True,
+    done = subprocess.run(command, cwd=ROOT, env=env, capture_output=True,
                           text=True, errors="replace")
-    text = done.stdout if sys.platform != "win32" else (
-        open(log, encoding="utf-8", errors="replace").read()
-        if os.path.exists(log) else done.stdout)
+    text = done.stdout
+    if env is not None:
+        if os.path.exists(log):
+            with open(log, encoding="utf-8", errors="replace") as stream:
+                text = stream.read()
+        else:
+            with open(log, "w", encoding="utf-8") as stream:
+                stream.write(text)
+        if done.stderr:
+            with open(log, "a", encoding="utf-8") as stream:
+                stream.write(done.stderr)
+            text += done.stderr
     fails = [line.strip() for line in text.splitlines()
              if "FAIL" in line or "Traceback" in line or "Error" in line[:40]]
+    if done.returncode and env is not None:
+        fails.insert(0, "Log: " + log)
     return done.returncode, time.time() - began, fails
 
 
@@ -192,7 +219,7 @@ def main() -> int:
             "  (again, on its own)" if retry else ""), flush=True)
         if code != 0:
             for line in fails[:6]:
-                print("      " + line[:150])
+                print("      " + (line if line.startswith("Log: ") else line[:150]))
         return code
 
     together = [n for n in names if not alone(n)] if jobs > 1 else names
