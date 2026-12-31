@@ -24,7 +24,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 from PySide6 import QtCore, QtGui
 
 from ..core import drawing as dwg
-from ..core import titleblocks
+from ..core import drawunits, titleblocks
 from ..core import toolicons
 from ..core.balloons import attach_way
 from ..core import hlr
@@ -1321,7 +1321,7 @@ def _row_text(painter, layout, table, row, x0: float, y: float,
     for column in table.columns:
         span = table.column_width(column)
         text = (table.heading_of(column) if row is None
-                else row.value(column))
+                else table.said(row, column))
         # numbers in the middle of their box, words against the left of it
         if column in ("item", "qty"):
             _text(painter, layout, text, x + span / 2.0, baseline, height,
@@ -1378,6 +1378,7 @@ def _annotation(painter: QtGui.QPainter, doc: DrawingDocument, sheet: Sheet,
         note = dwg.broken_note(note, view, doc.view_scale(sheet, view),
                                doc.styles.get("dimension"))
     style = doc.styles.get("dimension", dwg.Style())
+    note = drawunits.shown(note, style)
     colour = SICK if note.sick else (SELECTED if selected
                                      else style.colour)
 

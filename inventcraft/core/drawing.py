@@ -32,7 +32,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from . import bom, fileformat, hlr, prefs, titleblocks, unsaved
+from . import bom, drawunits, fileformat, hlr, prefs, titleblocks, unsaved
 from .drawingstates import PRIMARY as PRIMARY_STATE
 from .drawingstates import DrawingStates
 from .rules import RuleSet
@@ -233,6 +233,12 @@ class Style:
     # none, and how many decimals it is given to
     second: str = ""
     second_places: int = 3
+    # what lengths are written in, and whether as .500: the drawing's own,
+    # put here by its sync_units and not kept with the style
+    unit: str = "mm"
+    bare: bool = False
+    # how many places a length in inches has
+    places: int = 3
 
     def to_dict(self) -> Dict[str, Any]:
         return {"name": self.name, "line_width": self.line_width,
@@ -240,7 +246,9 @@ class Style:
                 "colour": self.colour,
                 **({"second": self.second,
                     "second_places": self.second_places}
-                   if self.second else {})}
+                   if self.second else {}),
+                **({"inch_places": self.places}
+                   if self.places != 3 else {})}
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "Style":
@@ -251,13 +259,14 @@ class Style:
                    arrow_size=float(d.get("arrow_size", base.arrow_size)),
                    colour=str(d.get("colour", base.colour)),
                    second=str(d.get("second", "") or ""),
-                   second_places=int(d.get("second_places", 3)))
+                   second_places=int(d.get("second_places", 3)),
+                   places=int(d.get("inch_places", 3)))
 
 
-# the units a length can be given in besides millimetres
-# what every size on a sheet is written in, whatever its template is called
+# what the sizes on a sheet are written in, unless somebody chose inches
 SIZE_UNIT = "mm"
-SECOND_UNITS = {"in": 25.4, "ft": 304.8, "cm": 10.0, "m": 1000.0}
+# the units a length can be given in again, in brackets
+SECOND_UNITS = {"mm": 1.0, "in": 25.4, "ft": 304.8, "cm": 10.0, "m": 1000.0}
 
 
 def default_styles() -> Dict[str, Style]:
@@ -1342,6 +1351,7 @@ def broken_note(note: "Annotation", view, scale: float,
     out.points = [list(shown(view, p)) + list(p[2:]) for p in note.points]
     if note.kind in DIMENSIONS and not note.text:
         out.text = note.caption(scale, style)
+        out.read = ""
         out.prefix = out.suffix = ""
     return out
 
@@ -1837,9 +1847,12 @@ class Annotation:
         if self.text:
             return self.text
         words = self._said(scale, boxed)
+        lengths = self.kind in (LINEAR, ALIGNED, ORDINATE, RADIUS, DIAMETER)
+        mine = getattr(style, "unit", "mm")
+        if lengths and drawunits.inches(style):
+            words = self._in_inches(scale, boxed, style)
         unit = self.second or (style.second if style is not None else "")
-        if unit not in SECOND_UNITS or self.kind not in (
-                LINEAR, ALIGNED, ORDINATE, RADIUS, DIAMETER):
+        if unit not in SECOND_UNITS or unit == mine or not lengths:
             return words
         per = SECOND_UNITS[unit]
         other = copy.copy(self)
@@ -1850,6 +1863,39 @@ class Annotation:
             other.tolerance = ""
         return "%s [%s %s]" % (words, other._said(
             (scale or 1.0) * per).lstrip("R\u2300"), unit)
+
+    def _in_inches(self, scale: float, boxed: bool, style: Style) -> str:
+        """What it says in inches.  With a tolerance there is a place more,
+        and as many as it takes for the tolerance not to read nothing."""
+        per = drawunits.PER_INCH
+        other = copy.copy(self)
+        other.prefix = other.suffix = ""
+        other.nudge = drawunits.NUDGE
+        other.upper, other.lower = self.upper / per, self.lower / per
+        fit = self.tolerance == "fit" and self.fit
+        if fit:
+            other.tolerance = ""
+        if self.precision < 0:
+            other.precision = style.places
+            given = {"symmetric": (other.upper,),
+                     "deviation": (other.upper, other.lower),
+                     "limits": (other.upper, other.lower)}.get(
+                         self.tolerance, ())
+            if given:
+                other.precision = max(drawunits.places_for(
+                    abs(v), style.places + 1) for v in given)
+        words = other._said((scale or 1.0) * per, boxed)
+        if fit:
+            words += self._fit_in_inches(self.measure() / (scale or 1.0),
+                                         style)
+        return self.prefix + (drawunits.bared(words) if style.bare
+                              else words) + self.suffix
+
+    def _fit_in_inches(self, size: float, style: Style) -> str:
+        """A fit's letters and what ISO 286 gives them at this size."""
+        said = self._tolerance_text(size)
+        return re.sub(r"(?<=[(/+\u00b1-])\d+\.\d+", lambda m: drawunits.length(
+            float(m.group(0)), style, 1), said)
 
     def _said(self, scale: float, boxed: bool = False) -> str:
         if self.kind == BALLOON:
@@ -1876,8 +1922,11 @@ class Annotation:
 
     def _number(self, value: float) -> str:
         if self.precision >= 0:
-            return "%.*f" % (self.precision, value)
+            return "%.*f" % (self.precision, value + self.nudge)
         return _trim(value)
+
+    # added before a value is cut to its places: in inches a half goes up
+    nudge = 0.0
 
     def _tolerance_text(self, size: float = 0.0) -> str:
         """What follows the value: ±0.1, +0.1/-0.05, or a fit's letters
@@ -2200,7 +2249,30 @@ class PartsList:
         """What it shows, headings first, for a spreadsheet."""
         return ([[self.heading_of(c) for c in self.columns]]
                 if self.heading else []) + [
-            [row.value(c) for c in self.columns] for row in self.rows]
+            [self.said(row, c) for c in self.columns] for row in self.rows]
+
+    # the style lengths are written in, put here by the drawing
+    writes = None
+
+    def said(self, row, column: str) -> str:
+        """What a row says in a column, its lengths as the sheet has
+        them."""
+        text = row.value(column)
+        if not drawunits.inches(self.writes) or not text:
+            return text
+        if column in ("length", "total_length"):
+            each = float(row.extra.get("Length", 0) or 0) * (
+                row.quantity if column == "total_length" else 1)
+            return drawunits.length(each, self.writes) + " in"
+        if self.kind == "holes":
+            if column in ("prop:XDIM", "prop:YDIM"):
+                try:
+                    return drawunits.read_off(float(text), self.writes)
+                except ValueError:
+                    return text
+            if column == "prop:DESCRIPTION":
+                return drawunits.words(text, self.writes)
+        return text
 
     @classmethod
     def of_cells(cls, headings: Sequence[str], rows: Sequence[Sequence[str]],
@@ -2232,7 +2304,7 @@ class PartsList:
         # as wide as the widest thing in it, heading included, but never
         # narrower than a number needs nor wider than a third of an A3
         words = [self.heading_of(column)] if self.heading else []
-        words += [row.value(column) for row in self.rows]
+        words += [self.said(row, column) for row in self.rows]
         longest = max((len(str(w)) for w in words), default=0)
         # the drawing lettering runs about 0.8 of its height a letter
         fit = longest * self.text_height * 0.8 + 4.0
@@ -2552,6 +2624,9 @@ class DrawingDocument:
     def __init__(self) -> None:
         self.format_version = FORMAT_VERSION
         self.units = "mm"
+        # what the sizes on it are written in, mm or in (see drawunits).
+        # Not ``units``: old files say in there, over millimetres
+        self.size_unit = SIZE_UNIT
         self.standard = "ISO"
         self.properties: Dict[str, str] = {
             "Title": "", "Author": "", "Company": "", "Revision": "A",
@@ -2869,12 +2944,26 @@ class DrawingDocument:
             base = sheet.base_view()
             table.view = base.id if base else 0
         sheet.parts_lists.append(table)
+        self.sync_units()
         self.modified = True
         return table
 
     def remove_parts_list(self, sheet: Sheet, list_id: int) -> None:
         sheet.parts_lists = [p for p in sheet.parts_lists if p.id != list_id]
         self.modified = True
+
+    def sync_units(self) -> None:
+        """What writes a size told what to write it in: the dimension
+        style, also one just taken from a standard, and the tables."""
+        style = self.styles.get("dimension")
+        if style is None:
+            style = self.styles["dimension"] = \
+                default_styles()["dimension"]
+        style.unit = self.size_unit
+        style.bare = self.standard.upper().startswith(("ANSI", "ASME"))
+        for sheet in self.sheets:
+            for table in sheet.parts_lists:
+                table.writes = style
 
     def rows_for(self, sheet: Sheet, table: PartsList) -> List[Any]:
         """The table's rows as they stand, whether or not it has been built.
@@ -2948,6 +3037,8 @@ class DrawingDocument:
             "format_version": self.format_version,
             "units": self.units,
             "rules": self.rules.to_list(),
+            **({"size_unit": self.size_unit}
+               if self.size_unit != SIZE_UNIT else {}),
             "standard": self.standard,
             "properties": dict(self.properties),
             "parameters": self.params.to_list(),
@@ -2974,6 +3065,8 @@ class DrawingDocument:
         self.format_version = int(data.get("format_version", FORMAT_VERSION))
         self.place = str(data.get("place") or self.place)
         self.units = str(data.get("units", "mm"))
+        said = str(data.get("size_unit", SIZE_UNIT))
+        self.size_unit = said if said in drawunits.UNITS else SIZE_UNIT
         self.standard = str(data.get("standard", "ISO"))
         self.properties = {str(k): str(v) for k, v
                            in (data.get("properties") or {}).items()}
@@ -3022,6 +3115,7 @@ class DrawingDocument:
             known.extend(a.id for a in sheet.annotations)
             known.extend(t.id for t in sheet.revision_tables)
         self._next_id = max(int(data.get("next_id", 1)), max(known) + 1)
+        self.sync_units()
 
     def mass_properties(self) -> Dict[str, Any]:
         """A drawing has no solid of its own, so it has no mass."""
@@ -3266,7 +3360,9 @@ def properties_for(doc: "DrawingDocument", sheet: Sheet,
         "Sheet.Name": sheet.name,
         "Drawing.State": ("" if doc.states.active == PRIMARY_STATE
                           else doc.states.active),
-        "Drawing.Units": doc.units,
+        # one from an old inch template says in until it is updated
+        "Drawing.Units": (doc.size_unit if doc.size_unit != SIZE_UNIT
+                          else doc.units),
         "Drawing.Projection": angle,
         "Sheet.Number": str(index + 1) if index is not None else "-",
         "Sheet.Count": str(len(live)),

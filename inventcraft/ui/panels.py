@@ -11,7 +11,7 @@ from ..core import kernel
 from ..core import units as unitlib
 from ..core.document import Document
 from ..core.params import ExpressionError, decimal_points
-from ..core.drawing import SIZE_UNIT
+from ..core import drawunits
 from ..core.titleblocks import NO_COMPANY
 from . import icons
 from .theme import MONO_STACK, C, shown
@@ -659,8 +659,16 @@ class LinkParametersDialog(QtWidgets.QDialog):
                 if r.checkState(0) == QtCore.Qt.Checked]
 
 
-# said where the unit of a part can be changed, and a drawing's cannot
-DRAWING_UNITS = "The sizes on a drawing are in millimetres."
+# said where the unit of a part can be changed, about a drawing's
+DRAWING_UNITS = ("What the sizes on this drawing are written in, millimetres "
+                 "or inches. Nothing drawn changes.")
+
+
+def offer_units(box: QtWidgets.QComboBox, drawing: bool) -> None:
+    """A box of units: a drawing is written in two of them only."""
+    for i in range(box.count()):
+        box.model().item(i).setEnabled(
+            not drawing or box.itemData(i) in drawunits.UNITS)
 
 
 class DocumentProperties(QtWidgets.QWidget):
@@ -748,14 +756,13 @@ class DocumentProperties(QtWidgets.QWidget):
         held = getattr(self.document, "properties", None) or {}
         self.setEnabled(self.document is not None)
         drawing = hasattr(doc, "title_blocks")
-        self.units_combo.setEnabled(not drawing)
+        offer_units(self.units_combo, drawing)
         self.units_combo.setToolTip(
             DRAWING_UNITS if drawing else
             "What this document's lengths are in. Changing it asks whether "
             "to convert, so the part keeps its size, or to keep the "
             "numbers, so the part is rescaled.")
-        self.show_units(SIZE_UNIT if drawing
-                        else getattr(self.document, "units", "mm"))
+        self.show_units(self._unit())
         for key, edit in self.edits.items():
             was = edit.blockSignals(True)
             edit.setText(str(held.get(key, "")))
@@ -772,6 +779,10 @@ class DocumentProperties(QtWidgets.QWidget):
             self._append(name, str(value))
         self.custom.blockSignals(was)
 
+    def _unit(self) -> str:
+        return getattr(self.document, "size_unit", "") \
+            or getattr(self.document, "units", "mm") or "mm"
+
     def show_units(self, unit: str) -> None:
         """Point the units box at a unit without asking anything."""
         index = self.units_combo.findData(unitlib.known(unit or "mm"))
@@ -781,7 +792,7 @@ class DocumentProperties(QtWidgets.QWidget):
 
     def _units_picked(self, index: int) -> None:
         unit = self.units_combo.itemData(index)
-        current = unitlib.known(getattr(self.document, "units", "mm") or "mm")
+        current = unitlib.known(self._unit())
         if self.document is None or unit == current:
             return
         # put back until the change has really been made: a cancelled

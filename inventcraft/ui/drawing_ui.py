@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from PySide6 import QtCore, QtGui, QtPrintSupport, QtWidgets
 
 from ..core import balloons
-from ..core import bom, drawing as dwg, fileformat, hlr, kernel
+from ..core import bom, drawing as dwg, drawunits, fileformat, hlr, kernel
 from ..core import paramlink, templates, titleblocks, unsaved, viewsetup
 from ..core import views as viewgen
 from ..core.drawing import (
@@ -144,6 +144,30 @@ class DrawingController(QtCore.QObject):
             host.drawing_update_button.setEnabled(True)
         return report
 
+    def write_in(self, unit: str) -> bool:
+        """Every size on the drawing written in millimetres or inches, as
+        one step to undo.  Nothing drawn changes."""
+        doc = self.document
+        if doc is None or unit not in drawunits.UNITS or (
+                unit == doc.size_unit and doc.units == dwg.SIZE_UNIT):
+            return False
+        doc.push_undo()
+        drawunits.set_unit(doc, unit)
+        doc.modified = True
+        self.rebuild()
+        self.canvas.update()
+        self.host.update_title()
+        said = i18n.tr("The sizes are written in inches now."
+                       if unit == drawunits.INCH else
+                       "The sizes are written in millimetres now.")
+        own = drawunits.own_words(doc)
+        if own:
+            said += " " + i18n.tr(
+                "Typed by hand and left as they are, look at them: %d.") % own
+        self.host.status_message.setStyleSheet("")
+        self.host.status_message.setText(said)
+        return True
+
     def update_views(self, message: str = "") -> None:
         """Every view drawn again from the models as they are now, with
         the window kept: a big model goes on rough at once and the real
@@ -152,7 +176,7 @@ class DrawingController(QtCore.QObject):
         if doc is None:
             return None
         self.generator.forget_models(doc)
-        if doc.units != dwg.SIZE_UNIT:
+        if doc.units != dwg.SIZE_UNIT and doc.size_unit == dwg.SIZE_UNIT:
             # one from an inch template of 0.6.9 or before: its title block
             # said in, and its sizes always were millimetres
             doc.units = dwg.SIZE_UNIT
@@ -1541,6 +1565,7 @@ class DrawingController(QtCore.QObject):
         for model_note, note in found:
             note.view = view.id
             note.retrieved = model_note.id
+            note.read = note.text       # the part's words, not typed here
             if note.kind != "leader":
                 self._anchor_exact(doc, sheet, view, note)
             note.value = note.measure()
@@ -1569,7 +1594,9 @@ class DrawingController(QtCore.QObject):
                 if n.kind == dwg.DATUM_ID}
         letter = next((c for c in "ABCDEFGHJKLMNPRSTUVWXYZ"
                        if c not in used), "A")
-        dialog = SymbolDialog(self.host, kind, letter)
+        dialog = SymbolDialog(
+            self.host, kind, letter,
+            style=self.document.styles.get("dimension"))
         if dialog.exec() != QtWidgets.QDialog.Accepted:
             return None
         return dialog.values()
@@ -2635,10 +2662,12 @@ class DrawingController(QtCore.QObject):
             return
         if note.kind in (dwg.NOTE, dwg.LEADER):
             from .drawing_tools import FormatTextDialog
-            dialog = FormatTextDialog(self.host, self, sheet, note)
+            shown = drawunits.shown(note, doc.styles.get("dimension"))
+            dialog = FormatTextDialog(self.host, self, sheet, shown)
             if dialog.exec() == QtWidgets.QDialog.Accepted:
                 doc.push_undo()
-                note.text = dialog.text()
+                if dialog.text() != shown.text:
+                    note.text = dialog.text()   # typed, and stands so
                 dialog.style_into(note)
                 doc.modified = True
                 self.canvas.update()
@@ -2678,7 +2707,8 @@ class DrawingController(QtCore.QObject):
         note = self._symbol_note(note_id)
         if note is None:
             return
-        dialog = SymbolDialog(self.host, note.kind, note.text or "A", note)
+        dialog = SymbolDialog(self.host, note.kind, note.text or "A", note,
+                              self.document.styles.get("dimension"))
         if dialog.exec() != QtWidgets.QDialog.Accepted:
             return
         values = dialog.values()
@@ -3458,6 +3488,7 @@ class StylesEditorDialog(QtWidgets.QDialog):
             self.doc.styles[key] = style
         if self.projection in dwg.STANDARDS:
             self.doc.standard = self.projection
+        self.doc.sync_units()
         self.doc.modified = True
         return True
 

@@ -1,7 +1,8 @@
-"""A drawing says the unit its sizes are in, which is millimetres.
+"""A drawing says the unit its sizes are in, millimetres or inches.
 
 One made from "ANSI (in)" said UNITS in over sizes in millimetres, so a
-4 inch plate read 101.6 in.  An old drawing keeps its text until Update.
+4 inch plate read 101.6 in; since 0.7.1 its sizes are in inches.  An old
+drawing keeps its text until Update, and its millimetres.
 """
 import os
 import sys
@@ -45,7 +46,8 @@ win.show()
 
 print("a new drawing")
 made = templates.new_from(INCH)
-check("from ANSI (in) says mm", units(made) == "mm", units(made))
+check("from ANSI (in) says in, and is", units(made) == "in"
+      and made.size_unit == "in", units(made))
 check("and is ANSI still", made.standard == "ANSI")
 check("from none says mm", units(templates.new_from(None)) == "mm")
 
@@ -62,15 +64,15 @@ check("a part's can be changed", win.status_units.isEnabled()
       and win.status_units.text() == "in")
 of_part = win.status_units.toolTip()
 win.new_drawing(template=INCH)
-check("a drawing's says mm", win.status_units.text() == "mm",
+check("a drawing's says in", win.status_units.text() == "in",
       win.status_units.text())
-check("and offers nothing", not win.status_units.isEnabled())
-check("and says why", win.status_units.toolTip() != of_part)
+check("and can be pressed", win.status_units.isEnabled())
+check("and says what it does", win.status_units.toolTip() != of_part)
 asked = []
 win._ask_unit_change = lambda *a: asked.append(a)
-win.change_units("in")
+win.change_units("mm")
 check("nothing is asked about a part", not asked)
-check("and nothing changed", win.drawing.units == "mm"
+check("and the drawing is in millimetres", win.drawing.size_unit == "mm"
       and win.status_units.text() == "mm")
 
 print("an old drawing")

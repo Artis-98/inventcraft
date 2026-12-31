@@ -297,9 +297,14 @@ def new_from(template: Optional[Template]) -> "dwg.DrawingDocument":
         sheet.views = []
         sheet.annotations = []
     document.hashes = {}
-    # the title block says what the sizes are in, also from "ANSI (in)":
-    # it said in over sizes in millimetres
+    # the title block says what the sizes are in. Our own inch template
+    # writes inches; one somebody made from it before 0.7.1 says in and
+    # always had millimetres, and keeps them
     document.units = dwg.SIZE_UNIT
+    if template.name in {row[0] for row in STANDARD_DRAWINGS
+                         if row[3] == "in"}:
+        document.size_unit = "in"
+    document.sync_units()
     return document
 
 

@@ -515,6 +515,7 @@ def tie_hole_note(note, shape, direction, up, centre, middle=(0.0, 0.0),
     """Tie a hole's note to the hole centred at ``centre``: its arrow goes
     where the hole goes and its text is read again with the model.  The
     arrow stays on the hole's edge if that is where it is."""
+    note.read = note.text       # the model's words, tied to it or not
     tip = note.points[0]
     out = math.dist(tip, centre)
     ref = (snap_circle(shape, direction, up, centre, out, middle, scale)
@@ -527,7 +528,6 @@ def tie_hole_note(note, shape, direction, up, centre, middle=(0.0, 0.0),
     note.anchors = [ref]
     note.follow = ["rim:%.3f" % math.degrees(math.atan2(
         tip[1] - centre[1], tip[0] - centre[0]))] if out > 0.05 else []
-    note.read = note.text
 
 
 def snap_circle(shape, direction, up, centre, radius, middle=(0.0, 0.0),
@@ -1042,6 +1042,7 @@ class Generator:
         and quick; ``handed`` are projections already asked of the
         workers (exact_jobs), keyed as _hand_out keys them."""
         started = time.perf_counter()
+        doc.sync_units()
         report = DrawingReport()
         base = base_dir if base_dir is not None else doc.base_dir
 
