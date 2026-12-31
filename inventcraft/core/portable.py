@@ -3,8 +3,9 @@
 A folder named ``settings`` next to InventCraft.exe, in a copy that was
 unpacked and not installed, holds the preferences, the recent files, the
 plugins and the recovery copies, so a USB stick carries them from one
-computer to the next and leaves nothing behind.  Without that folder a copy
-keeps its settings in the user's profile, as it always did.
+computer to the next, and the profile and the registry there stay as they
+were.  The first project is still made in Documents.  Without that folder a
+copy keeps its settings in the user's profile, as it always did.
 """
 
 from __future__ import annotations
