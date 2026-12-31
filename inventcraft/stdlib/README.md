@@ -124,6 +124,9 @@ fixes and `one source` what could not be checked in a second place.
 * **Large linear ball bearings** (`linear-ball-bearing`): **BOSL2** by Revar
   Desmera and its contributors, <https://github.com/BelfrySCAD/BOSL2>, commit
   `e3d3317`, BSD-2-Clause (`LICENSES/BOSL2-LICENSE.txt`), its only source.
+* **Parallel keys** (`parallel-key-iso-773`): IS 2048:1983
+  (<https://law.resource.org/pub/in/bis/S01/is.2048.1983.pdf>), the same as
+  BS 4235-1 at <https://roymech.org/Useful_Tables/Keyways/keyways.html>.
 
 ## Rebuilding it
 
