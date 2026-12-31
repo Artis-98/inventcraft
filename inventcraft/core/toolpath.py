@@ -16,7 +16,7 @@ is kept.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from OCP.BRepAdaptor import BRepAdaptor_Curve
@@ -389,7 +389,7 @@ def _lead_stock(jobs):
     return material
 
 
-def _lead_clear(a, b, radius, bounds, material, tolerance=2e-7, inside_allowed=None):
+def _lead_clear(a, b, radius, bounds, material, tolerance=2e-7):
     """An entire straight sweep stays in scrap if its centre starts there
     and never comes closer than one tool radius to any material boundary."""
     from OCP.BRepClass import BRepClass_FaceClassifier
@@ -400,13 +400,9 @@ def _lead_clear(a, b, radius, bounds, material, tolerance=2e-7, inside_allowed=N
                y0 + radius <= y <= y1 - radius for x, y in (a, b)):
         return False
     point = gp_Pnt(*a, 0.)
-    if a == b:
-        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
-        line = BRepBuilderAPI_MakeVertex(point).Vertex()
-    else:
-        line = segment(a, b)
-        if line is None:
-            return False
+    line = segment(a, b)
+    if line is None:
+        return False
     for loops in material:
         inside = hole = False
         for outer, face, wire, box in loops:
@@ -428,31 +424,43 @@ def _lead_clear(a, b, radius, bounds, material, tolerance=2e-7, inside_allowed=N
                     inside = True
                 else:
                     hole = True
-        if inside and not hole and loops is not inside_allowed:
+        if inside and not hole:
             return False
     return True
 
 
-def _pierce_on_contour(cut, radius, stock, material, jobs):
-    """No extra motion. Only the chosen cut itself may touch its own part."""
-    if stock.margin < 0 or radius < 0:
-        return False
-    # A knife follows the boundary itself. Outside compensation on a hole
-    # deliberately places the contour in its own part, never in a neighbour.
-    own = next(loops for job, loops in zip(jobs, material)
-               if job.part_id == cut.part_id)
-    if not radius:
-        material = [loops for loops in material if loops is not own]
-    allowed = own if not cut.outer and cut.side == OUTSIDE else None
-    start = _start_of(cut.wire)
-    if start is None:
-        return False
-    point = start[0]
-    rounded = tuple(float("%.3f" % v) for v in point)
-    return (_lead_clear(point, point, radius, stock.inner(), material,
-                        inside_allowed=allowed) and
-            _lead_clear(rounded, rounded, radius, stock.inner(), material,
-                        tolerance=.001, inside_allowed=allowed))
+def _add_leads(report, jobs, length, radius, stock):
+    """Only add verified motion. Keep the original pass intact on failure."""
+    try:
+        material = _lead_stock(jobs)
+    except Exception:
+        material = None
+    for cut in report.cuts:
+        name = "%s: %s (cut %d)" % (cut.part_name, cut.label or cut.key, cut.order)
+        if radius == 0:
+            reason = "zero kerf"
+        elif cut.outer and cut.side == INSIDE:
+            reason = "outline set to Inside"
+        elif not cut.outer and cut.side == OUTSIDE:
+            reason = "hole set to Outside"
+        elif material is None:
+            reason = "unverified material clearance"
+        else:
+            trial = replace(cut)
+            try:
+                if _safe_lead(trial, length, radius, stock, material):
+                    actual = kernel.edge_length(trial.lead_in)
+                    cut.wire, cut.first_edge = trial.wire, trial.first_edge
+                    cut.lead_in, cut.lead_out = trial.lead_in, trial.lead_out
+                    if actual < length - 1e-7:
+                        report.warnings.append(
+                            "%s: lead shortened to %.3g mm for clearance." % (name, actual))
+                    continue
+                reason = "insufficient clearance"
+            except Exception:
+                reason = "could not verify clearance"
+        report.warnings.append(
+            "%s: lead omitted (%s). Starting on the contour." % (name, reason))
 
 
 def _safe_lead(cut, length, radius, stock, material):
@@ -576,33 +584,7 @@ def generate(jobs: Sequence[Job], tool: Tool, stock: Sheet,
         report.lead_error = "Enter a valid, non-negative lead length."
         report.errors.append(report.lead_error)
     elif lead_length > 0:
-        try:
-            material = _lead_stock(jobs)
-            for cut in report.passes:
-                if not cut.ok:
-                    continue  # existing incomplete-cut rules govern force
-                name = "%s: %s (cut %d)" % (cut.part_name, cut.label or cut.key, cut.order)
-                if tool.radius == 0:
-                    report.warnings.append(
-                        "%s: lead omitted for zero kerf. Starting on the contour." % name)
-                    continue
-                if _safe_lead(cut, lead_length, tool.radius, stock, material):
-                    actual = kernel.edge_length(cut.lead_in)
-                    if actual < lead_length - 1e-7:
-                        report.warnings.append(
-                            "%s: lead shortened to %.3g mm for clearance." % (name, actual))
-                elif _pierce_on_contour(cut, tool.radius, stock, material, jobs):
-                    report.warnings.append(
-                        "%s: lead omitted; starting on the contour." % name)
-                else:
-                    report.lead_error = (
-                        "%s: no safe lead or start on the contour. Check the tool, "
-                        "spacing and clamp margin." % name)
-                    break
-        except Exception:
-            report.lead_error = "Cannot verify lead clearance for this sheet."
-        if report.lead_error:
-            report.errors.append(report.lead_error)
+        _add_leads(report, jobs, lead_length, tool.radius, stock)
 
     for cut in report.passes:
         if cut.error:

@@ -224,14 +224,34 @@ class Leads(unittest.TestCase):
                     self.assertTrue(any(cut.part_name in w and cut.label in w
                                         and "zero kerf" in w for w in report.warnings))
 
-    def test_refuse_before_any_write(self):
+    def test_contour_fallback(self):
+        cam = fixture()
+        cam.apply_process("Waterjet, generic example")
+        part = cam.parts[0]
+        part.sides = {loop.key: "inside" for loop in part.profile.loops}
+        for angle in (0, 33, 90, 177):
+            part.rotation = angle
+            self.assertEqual(self.exports(cam, 0), self.exports(cam, 3))
+            self.assertIn("Inside", cam.sheet_toolpath().warnings[0])
+
+        # The contour fits; the added sweep would enter the clamp margin.
+        cam = fixture()
+        cam.sheets[0].size = (111.21, 81.21)
+        cam.move_part(cam.parts[0].id, (55.6, 40.6))
+        self.assertEqual(self.exports(cam, 0), self.exports(cam, 3))
+        self.assertIn("clearance", cam.sheet_toolpath().warnings[0])
+        cam.move_part(cam.parts[0].id, (50, 40))
+        for lead in (0, 3):
+            cam.lead_length = str(lead)
+            for export in (cam.export_gcode, cam.export_dxf):
+                with patch("builtins.open", mock_open()), self.assertRaises(FileFormatError):
+                    export("blocked", force=True)
+
+    def test_invalid_lead_before_any_write(self):
         cam = fixture(12)
         second = plate(cam)
         cam.send_to_sheet(second.id, 1)
-        # Compensated contour fits by 0.01 mm, but no join allows the whole tool.
-        cam.sheets[1].size = (111.21, 81.21)
-        cam.move_part(second.id, (55.6, 40.6))
-        cam.lead_length = "3"
+        cam.lead_length = "abc"
         cam.rebuild()
         cam.show_sheet(1)
         self.assertTrue(cam.sheet_toolpath().lead_error)
@@ -240,7 +260,7 @@ class Leads(unittest.TestCase):
                 with patch("builtins.open", mock_open()) as writer:
                     with self.assertRaisesRegex(FileFormatError, "lead"):
                         export("preview." + kind, force=force)
-                    with self.assertRaisesRegex(FileFormatError, "Sheet 2: .*lead"):
+                    with self.assertRaisesRegex(FileFormatError, "Sheet 1: .*lead"):
                         cam.export_all(kind, "preview." + kind, force=force)
                     writer.assert_not_called()
 
