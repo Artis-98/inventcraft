@@ -19,6 +19,8 @@ def child(command, **kwargs):
     log = Path(command[command.index("--log") + 1])
     attempts.append((env.copy(), log))
     code = int(len(attempts) == 1)
+    assert Path(env["INVENTCRAFT_CONFIG_DIR"]).is_dir()
+    (Path(env["TEMP"]) / "ic_left_12345678").mkdir()
     log.write_text("FAIL first attempt" if code else "ok", encoding="utf-8")
     return subprocess.CompletedProcess(command, code, stdout="", stderr="")
 
@@ -36,8 +38,11 @@ for key in (*parent, "TEMP", "APPDATA", "LOCALAPPDATA"):
     assert len(values) == 3 and parent.get(key) not in values, key
 for env, log in attempts:
     config = Path(env["INVENTCRAFT_CONFIG_DIR"])
-    assert config.is_dir() and config.parent == Path(env["TEMP"])
-    assert log.is_file()
+    assert config.parent == Path(env["TEMP"])
+    # the failed one's log stays, and all else either made is gone
+    failed_one = log == attempts[0][1]
+    assert log.is_file() == failed_one == Path(env["TEMP"]).exists()
+    assert not failed_one or os.listdir(env["TEMP"]) == [log.name]
 first = attempts[0][1]
 assert first.read_text(encoding="utf-8") == "FAIL first attempt"
 assert any(str(first) in line for line in diagnostics)

@@ -22,6 +22,9 @@ import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import test_folders                                     # noqa: E402
+
 PY = os.path.join(ROOT, ".venv", "Scripts", "python.exe")
 if not os.path.exists(PY):
     PY = sys.executable
@@ -154,8 +157,13 @@ def run(name: str, timeout: float) -> tuple:
                    PY, "-u", path]
     else:
         command = ["xvfb-run", "-a", PY, "-u", path]
-    done = subprocess.run(command, cwd=ROOT, env=env, capture_output=True,
-                          text=True, errors="replace")
+    try:
+        done = subprocess.run(command, cwd=ROOT, env=env, capture_output=True,
+                              text=True, errors="replace")
+    except BaseException:
+        if env is not None:
+            test_folders.clear(env["TEMP"])
+        raise
     text = done.stdout
     if env is not None:
         if os.path.exists(log):
@@ -172,6 +180,8 @@ def run(name: str, timeout: float) -> tuple:
              if "FAIL" in line or "Traceback" in line or "Error" in line[:40]]
     if done.returncode and env is not None:
         fails.insert(0, "Log: " + log)
+    if env is not None:
+        test_folders.clear(env["TEMP"], log if done.returncode else "")
     return done.returncode, time.time() - began, fails
 
 
@@ -205,6 +215,9 @@ def main() -> int:
         if cut:
             names = names[cut[-1] + 1:]
     failed = []
+    gone = test_folders.clear_old()
+    if gone:
+        print("%d folders older tests had left are gone" % gone, flush=True)
     began = time.time()
     jobs = args.jobs or (os.cpu_count() or 4)
     status = Status(names, jobs)
