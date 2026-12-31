@@ -107,6 +107,13 @@ ed.look()
 out = os.path.join(WORK, "sizes.csv")
 ed.write_csv(out)
 before = ed.family()
+named = ed.family()
+named.labels = {"w": "Width"}
+ed.show_family(named)
+check("what its dimensions are called stays with it",
+      ed.family().labels == {"w": "Width"} and ed.read_csv(out)
+      and ed.family().labels == {"w": "Width"}, ed.family().labels)
+ed.show_family(before)
 ed.remove_size()
 check("the table goes out to CSV and comes back the same",
       ed.read_csv(out) and ed.family().rows == before.rows

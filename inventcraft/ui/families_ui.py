@@ -690,6 +690,7 @@ class FamilyEditor(QtWidgets.QDialog):
                           (self.keywords, fam.keywords)):
             box.setText(text)
         self._source, self._licence = fam.source, fam.licence
+        self._labels = dict(fam.labels)
         self.columns = list(fam.columns)
         self.choose = list(fam.choose) or ["size"]
         typed = {f.name for f in fam.free}
@@ -769,7 +770,8 @@ class FamilyEditor(QtWidgets.QDialog):
             self.category.text().strip(), self._source, self._licence,
             [c for c in self.choose if c == "size" or c in self.columns]
             or ["size"], frees, list(self.columns), self.rows(),
-            keywords=self.keywords.text().strip())
+            keywords=self.keywords.text().strip(),
+            labels=dict(self._labels))
 
     def add_size(self) -> None:
         rows = self.rows()
@@ -994,7 +996,8 @@ class FamilyEditor(QtWidgets.QDialog):
         if fam.name == os.path.splitext(os.path.basename(path))[0]:
             fam.name = now.name or fam.name
         fam.id = self._id               # another table, the same family
-        for key in ("standard", "category", "keywords", "source", "licence"):
+        for key in ("standard", "category", "keywords", "source", "licence",
+                    "labels"):
             if not getattr(fam, key):
                 setattr(fam, key, getattr(now, key))
         self.show_family(fam)

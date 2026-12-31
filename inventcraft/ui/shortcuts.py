@@ -46,6 +46,7 @@ COMMANDS: List[Tuple[str, str, str]] = [
     ("arc", "Sketch: Arc", "A"),
     ("rectangle", "Sketch: Rectangle", "Ctrl+R"),
     ("dimension", "Sketch: Dimension", "D"),
+    ("slice_graphics", "Sketch: Slice Graphics", "F7"),
     ("show_constraints", "Sketch: Show All Constraints", "F8"),
     ("hide_constraints", "Sketch: Hide All Constraints", "F9"),
     ("place", "Place Component (assembly, CAM sheet)", "P"),

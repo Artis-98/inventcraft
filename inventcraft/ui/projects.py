@@ -24,6 +24,7 @@ class SettingsStore:
         # the organisation can be overridden so a test run does not disturb
         # the projects somebody is actually working in
         self._settings = QtCore.QSettings(
+            QtCore.QSettings.defaultFormat(), QtCore.QSettings.UserScope,
             os.environ.get("INVENTCRAFT_SETTINGS_ORG", "IITEG"), APP_NAME)
 
     def get(self, key: str, default: Any = None) -> Any:

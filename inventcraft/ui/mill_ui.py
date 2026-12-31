@@ -19,11 +19,22 @@ import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..core import cam3d
-from . import icons
+from . import icons, theme
 
 PATH_COLOUR = "#c88a12"
 RAPID_COLOUR = "#d0453a"
 CUTTER_COLOUR = "#4f8fd8"
+# in the light schemes, where those two are pale: what the screen shows is
+# this orange and this red, 3 to 1 on any of their backdrops
+PATH_ON_LIGHT = theme._screen("#994700")
+RAPID_ON_LIGHT = theme._screen("#b3261e")
+
+
+def path_colours() -> Tuple[str, str]:
+    """The colours of the cuts and of the moves between them, for the
+    scheme in use."""
+    return ((PATH_COLOUR, RAPID_COLOUR) if theme.is_dark()
+            else (PATH_ON_LIGHT, RAPID_ON_LIGHT))
 
 SIDE_LABELS = (("top", "Top up"), ("bottom", "Turned over, bottom up"),
                ("front", "Front up"), ("back", "Back up"),
@@ -466,8 +477,9 @@ class MillWindow(QtWidgets.QWidget):
         from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon
         from OCP.TopoDS import TopoDS_Compound
         from OCP.gp import gp_Pnt
-        for kinds, colour, width in ((("feed", "plunge"), PATH_COLOUR, 1.2),
-                                     (("rapid",), RAPID_COLOUR, 1.0)):
+        cuts, moves = path_colours()
+        for kinds, colour, width in ((("feed", "plunge"), cuts, 1.2),
+                                     (("rapid",), moves, 1.0)):
             builder = BRep_Builder()
             compound = TopoDS_Compound()
             builder.MakeCompound(compound)

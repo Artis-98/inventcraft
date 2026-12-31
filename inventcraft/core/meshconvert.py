@@ -383,30 +383,102 @@ def _sink_faces(r, axis):
     return kernel.faces(shell)
 
 
-def _rebuilt(body: _Body, rounds: Sequence[Round]):
+def _round_faces(r):
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
+    from OCP.TopoDS import TopoDS
+    from OCP.gp import gp_Ax2
+
+    delta = _sub(r.end, r.start)
+    tall = math.sqrt(_dot(delta, delta))
+    axis = tuple(c / tall for c in delta)
+    if r.opening:
+        return _sink_faces(r, axis)
+    side = BRepPrimAPI_MakeCylinder(
+        gp_Ax2(kernel.pnt(r.start), kernel.direction(axis)),
+        r.radius, tall).Cylinder().LateralFace()
+    return [TopoDS.Face_s(side)]
+
+
+def _bounds(faces, precision):
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepBndLib import BRepBndLib
+
+    box = Bnd_Box()
+    for face in faces:
+        BRepBndLib.Add_s(face, box, False)
+    box.Enlarge(precision)
+    return box.Get()  # Includes the OCC gap and mesh precision.
+
+
+def _nearby(box, columns):
+    """Indices of all boxes that touch or overlap, including tangencies."""
+    import numpy as np
+
+    x, y, z, u, v, w = columns
+    return np.flatnonzero((x <= box[3]) & (u >= box[0]) &
+                          (y <= box[4]) & (v >= box[1]) &
+                          (z <= box[5]) & (w >= box[2]))
+
+
+def _independent(body, rounds, sides):
+    # Reject both participants before splitting a failed batch. Otherwise
+    # either half can succeed alone while the union cuts through the web.
+    import numpy as np
+
+    boxes = np.array([_bounds(group, body.precision) for group in sides])
+    bad = set()
+    for i, box in enumerate(boxes):
+        for j in _nearby(box, boxes[:i].T):
+            if not _no_interference(kernel.compound(sides[i] + sides[j])):
+                bad.update((i, j))
+    # The original walls of a rejected round remain. If that blocks a
+    # neighbour, reconsider its walls in turn. Only new surfaces can
+    # introduce an intersection; never send the untouched mesh to OCC.
+    nearby = []
+    for i, r in enumerate(rounds):
+        if i not in bad:
+            nearby.append((i, {face for face, _, _ in r.ends}))
+    if not nearby:
+        return []
+    walls = {face: i for i, r in enumerate(rounds) for face in r.walls}
+    pending = []
+    # Six contiguous columns, one mask per round. Avoid allocating the
+    # full faces-by-rounds matrix for large perforated parts.
+    columns = np.array([_bounds([face], body.precision)
+                        for face in body.faces]).T.copy()
+    for i, ends in nearby:
+        for n in _nearby(boxes[i], columns):
+            if n not in ends and walls.get(n) != i:
+                pending.append((i, walls.get(n), body.faces[n]))
+    while pending:
+        deferred = []
+        before = len(bad)
+        for i, owner, face in pending:
+            if i in bad:
+                continue
+            if owner is not None and owner not in bad:
+                deferred.append((i, owner, face))
+            elif not _no_interference(kernel.compound(sides[i] + [face])):
+                bad.add(i)
+        if len(bad) == before:
+            break
+        pending = deferred
+    return [i for i in range(len(rounds)) if i not in bad]
+
+
+def _rebuilt(body: _Body, rounds: Sequence[Round], groups):
     """The solid with those walls made round: every other face is the one
     it was, so nothing has to be sewn together again."""
     from OCP.BRep import BRep_Builder
-    from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
     from OCP.TopAbs import (TopAbs_EDGE, TopAbs_FORWARD, TopAbs_REVERSED)
     from OCP.TopoDS import TopoDS, TopoDS_Shell, TopoDS_Solid, TopoDS_Wire
-    from OCP.gp import gp_Ax2
 
     make = BRep_Builder()
     gone = {w for r in rounds for w in r.walls}
     circles: Dict[Tuple[int, int], Any] = {}
     sides = []
-    for r in rounds:
+    for r, faces in zip(rounds, groups):
         axis = _sub(r.end, r.start)
-        tall = math.sqrt(_dot(axis, axis))
-        axis = tuple(c / tall for c in axis)
-        if r.opening:
-            faces = _sink_faces(r, axis)
-        else:
-            side = BRepPrimAPI_MakeCylinder(
-                gp_Ax2(kernel.pnt(r.start), kernel.direction(axis)),
-                r.radius, tall).Cylinder().LateralFace()
-            faces = [TopoDS.Face_s(side)]
         # Exclude the shared shoulder between the bore and its entrance.
         rims = [e for side in faces for e in kernel.explore(side, TopAbs_EDGE)
                 if len(kernel.vertices(e)) == 1]
@@ -473,11 +545,30 @@ def _sound(solid, wanted: float) -> bool:
     return abs(kernel.volume(solid) - wanted) <= 1e-6 * abs(wanted)
 
 
+def _no_interference(solid) -> bool:
+    # Closed shells and signed volume alone cannot exclude intersections
+    # between opposite blind holes or a new cylinder and an old wall.
+    from OCP.BOPAlgo import BOPAlgo_CheckerSI
+    from OCP.TopTools import TopTools_ListOfShape
+    args = TopTools_ListOfShape()
+    args.Append(solid)
+    checker = BOPAlgo_CheckerSI()
+    checker.SetArguments(args)
+    checker.Perform()
+    return (not checker.HasErrors() and not checker.HasWarnings()
+            and checker.DS().Interferences().Extent() == 0)
+
+
 def _good(body: _Body, rounds: List[Round], volume: float):
     """(the solid, which are round in it): all of them, or, when that does
     not come out right, those of each half that do; None without any."""
     try:
-        made = _rebuilt(body, rounds)
+        groups = [_round_faces(r) for r in rounds]
+        keep = _independent(body, rounds, groups)
+        if not keep:
+            return None
+        rounds = [rounds[i] for i in keep]
+        made = _rebuilt(body, rounds, [groups[i] for i in keep])
         if body.precision:
             from OCP.ShapeFix import ShapeFix_ShapeTolerance
             ShapeFix_ShapeTolerance().LimitTolerance(made, body.precision, 0.)
@@ -620,10 +711,11 @@ class ConvertMeshFeature(Feature):
         if not seen:
             raise FeatureError("%s: there is no solid to convert; import "
                                "the mesh as a solid first" % self.name)
-        if not holes + posts:
-            raise FeatureError("%s: no round hole or post was found that is "
-                               "sure enough to convert" % self.name)
         self.done = (holes, posts, left)
+        if not holes + posts:
+            detail = ("; %d round edge(s) kept their facets" % left if left else "")
+            raise FeatureError("%s: no round hole or post was found that is "
+                               "sure enough to convert%s" % (self.name, detail))
         if left:
             ctx.log.append("%s: %d more round edge(s) kept their facets"
                            % (self.name, left))

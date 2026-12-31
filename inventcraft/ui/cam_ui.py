@@ -52,6 +52,9 @@ def sheet_errors(doc: CamDocument):
     """What is wrong with the cuts of any sheet, and how many cuts there
     are on all of them."""
     reports = doc.all_toolpaths()
+    for number, report in enumerate(reports, 1):
+        if report.lead_error:
+            return ["Sheet %d: %s" % (number, report.lead_error)], 0
     if len(reports) < 2:
         return list(reports[0].errors), len(reports[0].cuts)
     return (["Sheet %d: %s" % (i + 1, e) for i, r in enumerate(reports)
@@ -1019,6 +1022,10 @@ class CamController(QtCore.QObject):
         if doc is None:
             return
         errors, cuts = sheet_errors(doc)
+        if errors and not cuts:
+            QtWidgets.QMessageBox.warning(
+                self.host, "Export Toolpath", "Cannot export an incomplete nest.\n" + errors[0])
+            return
         if not cuts:
             QtWidgets.QMessageBox.information(
                 self.host, "Export Toolpath",

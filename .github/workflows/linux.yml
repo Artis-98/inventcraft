@@ -7,8 +7,13 @@
 #
 # The gate is the core tests and the build's own self test, which loads
 # OpenCASCADE, starts a worker process, translates a STEP file, draws a
-# view and writes a PDF.  The window tests run too, for what they show,
-# but do not stop the build: a virtual screen is not a desktop.
+# view and writes a PDF.  The window tests run beside it in a job of
+# their own, for what they show, and neither stop the build nor take its
+# time: a virtual screen is not a desktop.
+#
+# Each file is attached to the release as soon as it is made: 0.7.0 went
+# without its AppImage for x86_64 because the job ran out of time in the
+# upload at its end.
 
 name: Linux build
 
@@ -81,7 +86,8 @@ jobs:
         include: ${{ fromJSON(inputs.arch == 'aarch64' && '[{"arch":"aarch64","runner":"ubuntu-24.04-arm"}]' || inputs.arch == 'x86_64' && '[{"arch":"x86_64","runner":"ubuntu-22.04"}]' || '[{"arch":"x86_64","runner":"ubuntu-22.04"},{"arch":"aarch64","runner":"ubuntu-24.04-arm"}]') }}
     runs-on: ${{ matrix.runner }}
     continue-on-error: ${{ matrix.arch == 'aarch64' }}
-    timeout-minutes: 100
+    # 0.7.0 took over 100 minutes, the window tests among them
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
         with:
@@ -118,14 +124,6 @@ jobs:
 
       - name: Core tests
         run: python tests/run.py --fast
-
-      - name: Window tests (for information)
-        continue-on-error: true
-        # so many by now that they could eat the time the build needs
-        timeout-minutes: 40
-        env:
-          QT_QPA_PLATFORM: xcb
-        run: xvfb-run -a -s "-screen 0 1600x1000x24" python tests/run.py -j 2
 
       # Copy and paste through a real system clipboard, every release: a
       # run on the Windows build machine from an agent's session is
@@ -221,12 +219,34 @@ jobs:
           sha256sum "$name"
           echo "name=$name" >> "$GITHUB_OUTPUT"
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.pack.outputs.name }}
+          path: ${{ steps.pack.outputs.name }}
+          retention-days: 14
+
+      - name: Attach the archive to the release
+        if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.attach != '' }}
+        timeout-minutes: 30
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ inputs.attach || github.ref_name }}"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            # the other build may be making it at this very moment
+            gh release create "$tag" --title "InventCraft ${tag#v}" \
+              --notes "See https://ic.iiteg.com/changelog.html" || \
+              gh release view "$tag" >/dev/null
+          fi
+          gh release upload "$tag" "${{ steps.pack.outputs.name }}" --clobber
+
       # An AppImage too (GitHub #18): one file that runs on any
       # distribution. It cannot update itself, as the archive does, since
       # it is mounted read only; a new one is downloaded instead.
       - name: AppImage
         id: appimage
         continue-on-error: true
+        timeout-minutes: 30
         run: |
           arch="${{ matrix.arch }}"
           tool="appimagetool-$arch.AppImage"
@@ -251,22 +271,59 @@ jobs:
           echo "name=$name" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
+        if: ${{ steps.appimage.outputs.name != '' }}
         with:
-          name: ${{ steps.pack.outputs.name }}
-          path: ${{ steps.pack.outputs.name }}
+          name: ${{ steps.appimage.outputs.name }}
+          path: ${{ steps.appimage.outputs.name }}
           retention-days: 14
 
-      - name: Attach to the release
-        if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.attach != '' }}
+      - name: Attach the AppImage to the release
+        if: ${{ steps.appimage.outputs.name != '' && (startsWith(github.ref, 'refs/tags/v') || inputs.attach != '') }}
+        timeout-minutes: 30
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="${{ inputs.attach || github.ref_name }}"
-          if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" --title "InventCraft ${tag#v}" \
-              --notes "See https://ic.iiteg.com/changelog.html"
-          fi
-          gh release upload "$tag" "${{ steps.pack.outputs.name }}" --clobber
-          if [ -n "${{ steps.appimage.outputs.name }}" ]; then
-            gh release upload "$tag" "${{ steps.appimage.outputs.name }}" --clobber
-          fi
+          gh release upload "${{ inputs.attach || github.ref_name }}" \
+            "${{ steps.appimage.outputs.name }}" --clobber
+
+  # So many by now that in the build's own job they ate the time it needs,
+  # and at 40 minutes were cut off themselves.
+  window-tests:
+    name: Window tests (for information)
+    permissions:
+      contents: read
+    if: ${{ github.event_name != 'workflow_dispatch' || (inputs.diagnose == '' && inputs.arch != 'aarch64') }}
+    runs-on: ubuntu-22.04
+    continue-on-error: true
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.attach || github.ref }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: System libraries for Qt and OpenGL
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb xauth libgl1 libegl1 libglu1-mesa libopengl0 \
+            libxkbcommon0 libxkbcommon-x11-0 libxcb1 libxcb-cursor0 \
+            libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
+            libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 \
+            libxcb-xfixes0 libxcb-sync1 libxrender1 libxi6 libsm6 libice6 \
+            libfontconfig1 libfreetype6 libdbus-1-3 libpulse0 libglib2.0-0
+
+      - name: Python packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install cadquery-ocp==7.9.3.1.1 PySide6==6.11.2 numpy \
+            cryptography pyinstaller certifi mcp==2.3.0 anthropic==2.25.0 keyring==25.7.0 "netgen-mesher==6.2.2608; platform_machine == 'x86_64'" scipy==1.18.1 "pyamg==5.4.1; platform_machine == 'x86_64'" pyfqmr==0.5.0
+          pip install hidapi || echo "no hidapi: SpaceMouse support left out"
+
+      - name: Window tests
+        env:
+          QT_QPA_PLATFORM: xcb
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" python tests/run.py -j 2

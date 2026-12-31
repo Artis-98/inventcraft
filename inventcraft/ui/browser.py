@@ -99,7 +99,11 @@ def _settings() -> QtCore.QSettings:
     whoever made the QApplication."""
     import os
     from .. import APP_NAME
-    return QtCore.QSettings(os.environ.get("INVENTCRAFT_SETTINGS_ORG", "IITEG"),
+    # in the format the program uses: the two names alone would always mean
+    # the registry, also for a copy that keeps its own (core/portable.py)
+    return QtCore.QSettings(QtCore.QSettings.defaultFormat(),
+                            QtCore.QSettings.UserScope,
+                            os.environ.get("INVENTCRAFT_SETTINGS_ORG", "IITEG"),
                             APP_NAME)
 
 

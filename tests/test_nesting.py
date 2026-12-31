@@ -57,6 +57,20 @@ def nest(kind, items, stocks, gap, tries=6, **more):
     return found, problems(found, items, stocks, gap)
 
 
+def zero_gap(first, x, y):
+    items = [Item(0, first, (0,)), Item(1, [box(10, 10)], (0,))]
+    layout = nesting.Layout([Placed(0, 0, 0, 0, 0), Placed(1, 0, x, y, 0)], [0])
+    return problems(layout, items, [Stock(40, 40)], 0.0)
+
+
+check("aligned squares overlapping by 2 mm at zero gap are rejected",
+      bool(zero_gap([box(10, 10)], 8, 0)))
+check("a shared side is legal at zero gap", not zero_gap([box(10, 10)], 10, 0))
+frame = [box(30, 30), [(5, 5), (5, 25), (25, 25), (25, 5)]]
+check("contact inside a window is legal", not zero_gap(frame, 5, 5))
+check("overlapping a window corner is not", bool(zero_gap(frame, 4, 5)))
+
+
 print("a shape is split into convex pieces that cover it exactly")
 rnd = random.Random(3)
 wrong = 0

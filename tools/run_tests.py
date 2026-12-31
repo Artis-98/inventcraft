@@ -22,6 +22,9 @@ import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import test_folders                                     # noqa: E402
+
 PY = os.path.join(ROOT, ".venv", "Scripts", "python.exe")
 if not os.path.exists(PY):
     PY = sys.executable
@@ -34,7 +37,9 @@ ALONE = ("test_assembly_tools", "test_copy_paste", "test_clipboard",
          "test_paste", "test_dpi_scale", "test_remote_rebuild",
          "test_batch13", "test_batch20", "test_batch21", "test_batch22",
          "test_view_timing", "test_benchmark", "test_stress",
-         "test_free_window", "test_live", "test_guided_window")
+         "test_free_window", "test_live", "test_guided_window",
+         "test_airflow_window", "test_airflow_heat_window", "test_contact",
+         "test_groups_and_insides")
 
 
 def alone(name: str) -> bool:
@@ -124,25 +129,59 @@ def show_panel():
         pass
 
 
+def _windows_environment() -> dict:
+    """One workspace per attempt, even for retries and concurrent workers."""
+    folder = tempfile.mkdtemp(prefix="ic-run-")
+    env = os.environ.copy()
+    env.update(TEMP=folder, TMP=folder,
+               INVENTCRAFT_SETTINGS_ORG=os.path.basename(folder))
+    for key, name in (("INVENTCRAFT_CONFIG_DIR", "config"),
+                      ("INVENTCRAFT_DOCUMENTS", "documents"),
+                      ("INVENTCRAFT_TEMPLATES_DIR", "templates"),
+                      ("APPDATA", "app"), ("LOCALAPPDATA", "local")):
+        env[key] = os.path.join(folder, name)
+        os.mkdir(env[key])
+    return env
+
+
 def run(name: str, timeout: float) -> tuple:
     path = os.path.join(ROOT, "tests", name if name.endswith(".py")
                         else name + ".py")
-    log = os.path.join(tempfile.gettempdir(),
-                       "ic-test-%s.log" % os.path.basename(path)[:-3])
     began = time.time()
+    env = None
     if sys.platform == "win32":
+        env = _windows_environment()
+        log = os.path.join(env["TEMP"], os.path.basename(path)[:-3] + ".log")
         command = [PY, os.path.join(ROOT, "tools", "hidden_run.py"),
                    "--timeout", str(timeout), "--log", log, "--",
                    PY, "-u", path]
     else:
         command = ["xvfb-run", "-a", PY, "-u", path]
-    done = subprocess.run(command, cwd=ROOT, capture_output=True,
-                          text=True, errors="replace")
-    text = done.stdout if sys.platform != "win32" else (
-        open(log, encoding="utf-8", errors="replace").read()
-        if os.path.exists(log) else done.stdout)
+    try:
+        done = subprocess.run(command, cwd=ROOT, env=env, capture_output=True,
+                              text=True, errors="replace")
+    except BaseException:
+        if env is not None:
+            test_folders.clear(env["TEMP"])
+        raise
+    text = done.stdout
+    if env is not None:
+        if os.path.exists(log):
+            with open(log, encoding="utf-8", errors="replace") as stream:
+                text = stream.read()
+        else:
+            with open(log, "w", encoding="utf-8") as stream:
+                stream.write(text)
+        if done.stderr:
+            with open(log, "a", encoding="utf-8") as stream:
+                stream.write(done.stderr)
+            text += done.stderr
     fails = [line.strip() for line in text.splitlines()
              if "FAIL" in line or "Traceback" in line or "Error" in line[:40]]
+    if done.returncode and env is not None:
+        fails.insert(0, "Log: " + log)
+    if env is not None:
+        test_folders.clear(env["TEMP"], log if done.returncode else "")
     return done.returncode, time.time() - began, fails
 
 
@@ -176,6 +215,9 @@ def main() -> int:
         if cut:
             names = names[cut[-1] + 1:]
     failed = []
+    gone = test_folders.clear_old()
+    if gone:
+        print("%d folders older tests had left are gone" % gone, flush=True)
     began = time.time()
     jobs = args.jobs or (os.cpu_count() or 4)
     status = Status(names, jobs)
@@ -192,7 +234,7 @@ def main() -> int:
             "  (again, on its own)" if retry else ""), flush=True)
         if code != 0:
             for line in fails[:6]:
-                print("      " + line[:150])
+                print("      " + (line if line.startswith("Log: ") else line[:150]))
         return code
 
     together = [n for n in names if not alone(n)] if jobs > 1 else names

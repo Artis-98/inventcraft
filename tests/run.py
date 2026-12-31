@@ -158,6 +158,11 @@ def run(label, path, shard, prefix=(), extra_env=None):
     env["INVENTCRAFT_DOCUMENTS"] = os.path.join(scratch, "documents")
     os.makedirs(env["INVENTCRAFT_CONFIG_DIR"])
     os.makedirs(env["INVENTCRAFT_DOCUMENTS"])
+    if sys.platform != "darwin":        # a Mac's sockets need short paths
+        # what the suite leaves behind goes with the rest
+        env["TEMP"] = env["TMP"] = env["TMPDIR"] = \
+            os.path.join(scratch, "t")
+        os.makedirs(env["TEMP"])
     if shard:
         env["INVENTCRAFT_SHARD"] = shard
     if extra_env:
@@ -505,6 +510,12 @@ def main(argv):
     jobs = jobs_for(chosen)
     print("%d suite(s) as %d process(es): %d window at a time, %d without"
           % (len(chosen), len(jobs), gui_workers, core_workers))
+
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import test_folders
+    gone = test_folders.clear_old()
+    if gone:
+        print("%d folders older tests had left are gone" % gone)
 
     timings = load_timings()
     coverage_dir = (tempfile.mkdtemp(prefix="ic_map_")

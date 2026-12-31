@@ -16,7 +16,7 @@ is kept.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from OCP.BRepAdaptor import BRepAdaptor_Curve
@@ -106,6 +106,7 @@ class Pass:
     lead_out: Optional[TopoDS_Edge] = None
     order: int = 0
     error: str = ""
+    first_edge: int = 0
 
     @property
     def ok(self) -> bool:
@@ -117,7 +118,8 @@ class Pass:
         if self.lead_in is not None:
             out.append(self.lead_in)
         if self.wire is not None:
-            out.extend(_ordered_edges(self.wire))
+            edges = _ordered_edges(self.wire)
+            out.extend(edges[self.first_edge:] + edges[:self.first_edge])
         if self.lead_out is not None:
             out.append(self.lead_out)
         return out
@@ -134,6 +136,7 @@ class ToolpathReport:
     passes: List[Pass] = field(default_factory=list)
     errors: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
+    lead_error: str = ""
 
     @property
     def ok(self) -> bool:
@@ -141,7 +144,7 @@ class ToolpathReport:
 
     @property
     def cuts(self) -> List[Pass]:
-        return [p for p in self.passes if p.ok]
+        return [] if self.lead_error else [p for p in self.passes if p.ok]
 
     @property
     def message(self) -> str:
@@ -333,8 +336,8 @@ def _full_circle(wire: TopoDS_Wire) -> Optional[TopoDS_Edge]:
     return None
 
 
-def _circle_offset(edge: TopoDS_Edge, by: float) -> Optional[TopoDS_Wire]:
-    """The circle with ``by`` more radius, begun at the same angle and run
+def _circle_offset(edge: TopoDS_Edge, by: float, angle: float = 0.) -> Optional[TopoDS_Wire]:
+    """The circle with ``by`` more radius, with optional seam rotation, run
     the same way round; None when no radius is left."""
     curve = BRepAdaptor_Curve(edge)
     circle = curve.Circle()
@@ -342,8 +345,8 @@ def _circle_offset(edge: TopoDS_Edge, by: float) -> Optional[TopoDS_Wire]:
     if radius < 1e-7:
         return None
     circle.SetRadius(radius)
-    made = BRepBuilderAPI_MakeEdge(circle, curve.FirstParameter(),
-                                   curve.LastParameter()).Edge()
+    made = BRepBuilderAPI_MakeEdge(circle, curve.FirstParameter() + angle,
+                                   curve.LastParameter() + angle).Edge()
     return BRepBuilderAPI_MakeWire(TopoDS.Edge_s(
         made.Oriented(edge.Orientation()))).Wire()
 
@@ -367,11 +370,173 @@ def lead_edges(wire: TopoDS_Wire, length: float
 # --------------------------------------------------------------------------
 
 
+def _lead_stock(jobs):
+    """Nominal boundaries, before cutter compensation, including every island."""
+    material = []
+    for job in jobs:
+        if job.profile is None:
+            raise ValueError("missing profile")
+        loops = []
+        for loop in job.profile.loops:
+            wire = sheet.place(loop.wire, job.position, job.rotation, job.mirror)
+            face = _face_of(wire)
+            if face is None:
+                raise ValueError("unclosed profile")
+            loops.append((loop.outer, face, wire, kernel.bounding_box(wire)))
+        if sum(outer for outer, *_ in loops) != 1:
+            raise ValueError("uncertain outline")
+        material.append(loops)
+    return material
+
+
+def _lead_clear(a, b, radius, bounds, material, tolerance=2e-7):
+    """An entire straight sweep stays in scrap if its centre starts there
+    and never comes closer than one tool radius to any material boundary."""
+    from OCP.BRepClass import BRepClass_FaceClassifier
+    from OCP.TopAbs import TopAbs_IN, TopAbs_OUT
+
+    x0, y0, x1, y1 = bounds
+    if not all(x0 + radius <= x <= x1 - radius and
+               y0 + radius <= y <= y1 - radius for x, y in (a, b)):
+        return False
+    point = gp_Pnt(*a, 0.)
+    line = segment(a, b)
+    if line is None:
+        return False
+    for loops in material:
+        inside = hole = False
+        for outer, face, wire, box in loops:
+            if (max(a[0], b[0]) + radius < box[0] or
+                    min(a[0], b[0]) - radius > box[3] or
+                    max(a[1], b[1]) + radius < box[1] or
+                    min(a[1], b[1]) - radius > box[4]):
+                continue
+            distance = kernel.distance_between(line, wire)
+            # OCC expands placement boxes by its confusion tolerance (1e-7
+            # mm). Allow that noise at tangency, well below a G-code digit.
+            if not math.isfinite(distance) or distance < radius - tolerance:
+                return False
+            state = BRepClass_FaceClassifier(face, point, 1e-8).State()
+            if state not in (TopAbs_IN, TopAbs_OUT):
+                return False
+            if state == TopAbs_IN:
+                if outer:
+                    inside = True
+                else:
+                    hole = True
+        if inside and not hole:
+            return False
+    return True
+
+
+def _add_leads(report, jobs, length, radius, stock):
+    """Only add verified motion. Keep the original pass intact on failure."""
+    try:
+        material = _lead_stock(jobs)
+    except Exception:
+        material = None
+    for cut in report.cuts:
+        name = "%s: %s (cut %d)" % (cut.part_name, cut.label or cut.key, cut.order)
+        if radius == 0:
+            reason = "zero kerf"
+        elif cut.outer and cut.side == INSIDE:
+            reason = "outline set to Inside"
+        elif not cut.outer and cut.side == OUTSIDE:
+            reason = "hole set to Outside"
+        elif material is None:
+            reason = "unverified material clearance"
+        else:
+            trial = replace(cut)
+            try:
+                if _safe_lead(trial, length, radius, stock, material):
+                    actual = kernel.edge_length(trial.lead_in)
+                    cut.wire, cut.first_edge = trial.wire, trial.first_edge
+                    cut.lead_in, cut.lead_out = trial.lead_in, trial.lead_out
+                    if actual < length - 1e-7:
+                        report.warnings.append(
+                            "%s: lead shortened to %.3g mm for clearance." % (name, actual))
+                    continue
+                reason = "insufficient clearance"
+            except Exception:
+                reason = "could not verify clearance"
+        report.warnings.append(
+            "%s: lead omitted (%s). Starting on the contour." % (name, reason))
+
+
+def _safe_lead(cut, length, radius, stock, material):
+    """Try existing contour joins, never moving the compensated contour.
+    Enter from scrap and retrace the same segment to leave it."""
+    if radius <= 0 or stock.margin < 0 or not math.isfinite(length):
+        return False
+    if not cut.outer and cut.side == OUTSIDE:
+        return False
+    if _try_joins(cut, length, radius, stock, material):
+        return True
+    # A rotated circle may round into the part at its sole vertex.
+    # Rotate only the seam, preserving the radius, axis and direction.
+    original = cut.wire
+    circle = _full_circle(original)
+    if circle is not None:
+        for i in range(1, 8):
+            cut.wire = _circle_offset(circle, 0., i * math.pi / 4)
+            if _try_joins(cut, length, radius, stock, material):
+                return True
+        cut.wire = original
+    return False
+
+
+def _try_joins(cut, length, radius, stock, material):
+    edges = _ordered_edges(cut.wire)
+    if len(edges) != len(kernel.edges(cut.wire)):
+        return False
+    box = kernel.bounding_box(cut.wire)
+    centre = ((box[0] + box[3]) / 2, (box[1] + box[4]) / 2)
+    bounds = stock.inner()
+    for i, edge in enumerate(edges):
+        first = BRepAdaptor_Curve(edge)
+        last = BRepAdaptor_Curve(edges[i - 1])
+        p = first.Value(first.LastParameter() if edge.Orientation() == TopAbs_REVERSED
+                        else first.FirstParameter())
+        q = last.Value(last.FirstParameter() if edges[i - 1].Orientation() == TopAbs_REVERSED
+                       else last.LastParameter())
+        start = (p.X(), p.Y())
+        if math.dist(start, (q.X(), q.Y())) > 1e-8:
+            continue
+        rounded = tuple(float("%.3f" % v) for v in start)
+        if any(not (bounds[k] + radius <= rounded[k] <= bounds[k + 2] - radius)
+               for k in (0, 1)):
+            continue
+        reach = math.dist(start, centre)
+        if reach < 1e-8:
+            continue
+        sign = -1 if cut.outer else 1
+        direction = tuple(sign * (c - x) / reach for c, x in zip(centre, start))
+        # A bounding-box centre is only a candidate, never proof of clearance.
+        for dx, dy in (direction, (1, 0), (-1, 0), (0, 1), (0, -1)):
+            distance = min(length, reach) if not cut.outer else length
+            for _ in range(8):
+                end = (start[0] + dx * distance, start[1] + dy * distance)
+                emitted = tuple(float("%.3f" % v) for v in end)
+                if emitted == rounded:
+                    break
+                if (_lead_clear(start, end, radius, bounds, material) and
+                        # Allow one output digit only on the rounded path.
+                        _lead_clear(rounded, emitted, radius, bounds, material,
+                                    tolerance=.001)):
+                    cut.lead_in = segment(end, start)
+                    cut.lead_out = segment(start, end)
+                    cut.first_edge = i
+                    return cut.lead_in is not None and cut.lead_out is not None
+                distance *= .5
+    return False
+
+
 def generate(jobs: Sequence[Job], tool: Tool, stock: Sheet,
              lead_length: float = 0.0) -> ToolpathReport:
     """Turn placed profiles into an ordered, checked list of cuts."""
     report = ToolpathReport()
     order = 0
+    jobs = list(jobs)
 
     for job in jobs:
         if job.profile is None:
@@ -410,11 +575,16 @@ def generate(jobs: Sequence[Job], tool: Tool, stock: Sheet,
                 continue
 
             cut.wire = offset
-            cut.lead_in, cut.lead_out = lead_edges(offset, lead_length)
             report.passes.append(cut)
 
     _check_sheet(report, stock)
     _inside_first(report, _check_overlaps(report))
+
+    if not math.isfinite(lead_length) or lead_length < 0:
+        report.lead_error = "Enter a valid, non-negative lead length."
+        report.errors.append(report.lead_error)
+    elif lead_length > 0:
+        _add_leads(report, jobs, lead_length, tool.radius, stock)
 
     for cut in report.passes:
         if cut.error:

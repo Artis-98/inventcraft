@@ -173,6 +173,137 @@ for name, shape, rings in (
           meshconvert.convert(solid)[2])
 
 
+
+def blind_prism(x, z, sides=12):
+    """The facing flats leave a web even at the smaller spacing."""
+    from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeFace,
+                                    BRepBuilderAPI_MakePolygon)
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
+    from OCP.gp import gp_Pnt, gp_Vec
+    ring = BRepBuilderAPI_MakePolygon()
+    for i in range(sides):
+        a = (2 * i + 1) * math.pi / sides
+        ring.Add(gp_Pnt(x + 4 * math.cos(a), 10 + 4 * math.sin(a), z))
+    ring.Close()
+    return BRepPrimAPI_MakePrism(
+        BRepBuilderAPI_MakeFace(ring.Wire()).Face(), gp_Vec(0, 0, 6)).Shape()
+
+
+print("opposite blind holes with overlapping depths")
+for spacing in (7.85, 8.5):
+    plate = cut(kernel.box(40, 20, 10), blind_prism(10, 0),
+                blind_prism(10 + spacing, 4))
+    doc, step, before = imported(stl(plate, "opposite"))
+    if spacing < 8:
+        check("both faceted holes and the web survive",
+              abs(kernel.volume(doc.shape) - kernel.volume(before)) < 1e-9
+              and len(kernel.faces(doc.shape)) == len(kernel.faces(before))
+              and step.done == (0, 0, 4) and "kept their facets" in step.error,
+              (step.done, step.error, kernel.volume(doc.shape)))
+    else:
+        check("both separated holes become round", step.done == (2, 0, 0)
+              and abs(kernel.volume(doc.shape) - (8000 - 192 * math.pi)) < .001,
+              (step.done, step.error, kernel.volume(doc.shape)))
+
+
+print("opposite holes split across a batch of unrelated rounds")
+mixed = cut(box(), blind_prism(10, 0), blind_prism(17.95, 4),
+            *(cylinder(2, 10, x, 30, 0) for x in (10, 20, 30, 40)))
+doc, step, original = imported(stl(mixed, "split"))
+body = meshconvert._Body(original)
+candidates = meshconvert._find(body, .01)
+pair = [r for r in candidates if r.radius > 3]
+ordinary = [r for r in candidates if r.radius < 3]
+for order in (ordinary + pair, pair[:1] + ordinary + pair[1:],
+              pair[1:] + ordinary + pair[:1]):
+    result = meshconvert._good(body, order, kernel.volume(original))
+    check("only the bad pair stays faceted", len(ordinary) == 4 and len(pair) == 2
+          and result and result[1] == ordinary
+          and meshconvert._no_interference(result[0]))
+check("the warning counts the four retained rings", step.done == (4, 0, 4)
+      and "4 round edge(s) kept" in step.summary(), step.done)
+
+
+plate = cut(kernel.box(40, 20, 10), blind_prism(10, 0), blind_prism(17.62, 4, 8))
+doc, step, before = imported(stl(plate, "octagon"))
+check("one new cylinder cannot cut an unchanged octagonal pocket",
+      "sure enough" in step.error and meshconvert._no_interference(doc.shape)
+      and abs(kernel.volume(doc.shape) - kernel.volume(before)) < 1e-9, step.done)
+
+
+def local_check_cost():
+    # Calibrate against the same conversion on this machine. Count faces
+    # too, so a fast machine cannot hide a return to a whole-body check.
+    import time
+    from unittest.mock import patch
+
+    shape = kernel.boolean(kernel.box(100, 60, 20),
+                           kernel.sphere(24, (28, 30, 20)), "join")
+    shape = cut(shape, cylinder(2, 20, 94, 4, 0), cylinder(2, 20, 94, 56, 0))
+    source = Document()
+    source.add_feature(F.ImportFeature(path=stl(shape, "remote", angle=.2)))
+    source.rebuild()
+    solid = kernel.explore(source.shape, kernel.TopAbs_SOLID)[0]
+    checked = []
+    original_check = meshconvert._no_interference
+
+    def measured(part):
+        count = len(kernel.faces(part))
+        start = time.process_time()
+        ok = original_check(part)
+        checked.append((count, time.process_time() - start))
+        return ok
+
+    with patch.object(meshconvert, "_no_interference", measured):
+        start = time.process_time()
+        _, made, _ = meshconvert.convert(solid)
+        elapsed = time.process_time() - start
+    cost = sum(t for _, t in checked)
+    largest = max((n for n, _ in checked), default=0)
+    check("distant sphere facets stay out of the round checks",
+          len(made) == 2 and largest < 20, (len(made), largest))
+    check("local checks take at most a quarter of the other work",
+          cost <= max(.15, .25 * (elapsed - cost)), (cost, elapsed))
+
+
+local_check_cost()
+
+
+def many_rounds():
+    import time
+    from unittest.mock import patch
+
+    shape = kernel.boolean_many(kernel.box(100, 100, 8),
+                                [cylinder(3, 8, 5 + 10*i, 5 + 10*j, 0)
+                                 for i in range(10) for j in range(10)], "cut")
+    elapsed = []
+    original = meshconvert._independent
+
+    def measured(*args):
+        start = time.process_time()
+        result = original(*args)
+        elapsed.append(time.process_time() - start)
+        return result
+
+    # Compare CPU time with the rest of the same conversion. Importing
+    # and meshing the plate are excluded from both measurements.
+    source = Document()
+    source.add_feature(F.ImportFeature(path=stl(shape, "perforated")))
+    source.rebuild()
+    solid = kernel.explore(source.shape, kernel.TopAbs_SOLID)[0]
+    with patch.object(meshconvert, "_independent", measured):
+        start = time.process_time()
+        _, made, _ = meshconvert.convert(solid)
+        total = time.process_time() - start
+    cost = sum(elapsed)
+    check("100 separate holes convert without all-pairs overhead",
+          len(made) == 100 and cost <= max(.2, .5 * (total - cost)),
+          (len(made), cost, total))
+
+
+many_rounds()
+
+
 def prism(sides):
     """A plate with a hole of that many flat sides, drawn that way."""
     from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeFace,

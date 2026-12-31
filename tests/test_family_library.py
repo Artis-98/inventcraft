@@ -298,5 +298,33 @@ check("a category stays inside the library folder", [
     libsearch.shelf(c) for c in ("../../x", "C:\\y", "", "Air/ Rams ")]
     == ["x", "C-/y", "My Parts", "Air/Rams"], libsearch.shelf("../../x"))
 
+print("found by what is needed, as any other part is")
+
+
+def first(text):
+    return libsearch.search(text, limit=300)
+
+
+found = first("a bearing for a 25 mm shaft under 50 OD")
+check("the usual bearings first, and no family that does not fit",
+      found[0].family.startswith(("din-625", "iso-15-"))
+      and {h.spec["size"] for h in found
+           if h.family == "linear-ball-bearing"} == {"25 mm"}
+      and not [h for h in found if h.family == "iso-8139-rod-eye"],
+      [h.description for h in found[:5]])
+check("a rod end by its thread", first("M10 rod end")[0].spec["size"]
+      == "M10x1.25" and not [h for h in first("M8 rod end")
+                             if h.family == "iso-8139-rod-eye"])
+found = first("sprocket 20 teeth for a 25 mm shaft")
+check("a sprocket by its teeth, bored for the shaft", found and all(
+    h.spec["size"].endswith("x 20") and h.spec["values"] == {"bore": 25.0}
+    for h in found if h.family == "sprocket-iso-606")
+      and found[0].family == "sprocket-iso-606", found[:2])
+check("a key by the shafts it is for", {
+    h.spec["size"] for h in first("key for a 20 mm shaft")
+    if h.family == "parallel-key-iso-773"} == {"A 6x6", "B 6x6"})
+check("a rail as long as asked",
+      first("din rail 500 long")[0].spec["values"] == {"length": 500.0})
+
 print("\n%d failure(s)" % len(FAILS))
 sys.exit(1 if FAILS else 0)

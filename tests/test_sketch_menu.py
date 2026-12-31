@@ -198,6 +198,50 @@ check("which is what OK does in one", True)
 
 
 # ==========================================================================
+
+# ==========================================================================
+print("Slice Graphics: F7, the right click and the button are one switch")
+
+fresh()
+
+
+def slicing():
+    menu = QtWidgets.QMenu(win)
+    win.build_sketch_menu(menu)
+    return next((a for a in menu.actions() if a.text() == "Slice Graphics"),
+                None)
+
+
+def cut():
+    return win.viewport.clip_plane("slice") is not None
+
+
+from inventcraft.ui import shortcuts                               # noqa: E402
+
+key = win._shortcut_actions.get("slice_graphics")
+check("F7 is its key", shortcuts.DEFAULTS.get("slice_graphics") == "F7"
+      and key is not None and key.shortcut().toString() == "F7")
+check("and no other command's", [c for c, k in shortcuts.DEFAULTS.items()
+                                 if k == "F7"] == ["slice_graphics"])
+row = slicing()
+check("the menu has it, not ticked", row is not None and row.isCheckable()
+      and not row.isChecked())
+if key is not None and row is not None:
+    key.trigger()
+    pump()
+    check("F7 cuts", cut() and win.slice_btn.isChecked())
+    row = slicing()
+    check("the menu shows it ticked", row.isChecked())
+    row.trigger()
+    pump()
+    check("the menu puts it back", not cut() and not win.slice_btn.isChecked())
+    win.finish_sketch()
+    pump()
+    key.trigger()
+    pump()
+    check("F7 does nothing outside a sketch",
+          not cut() and not win.slice_btn.isChecked())
+
 for entry in list(win.session.documents):
     entry.document.modified = False
     win.close_entry(entry)
