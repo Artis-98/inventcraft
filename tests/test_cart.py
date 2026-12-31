@@ -84,8 +84,13 @@ print("the plates")
 cam = CamDocument.load(os.path.join(SRC, "Cart Plates.iccam"))
 cam_report = cam.rebuild()
 check("six plates on the sheet, every cut ready",
-      len(cam.parts) == 6 and "ready" in getattr(cam_report, "message", ""),
-      getattr(cam_report, "message", ""))
+      len(cam.parts) == 6 and cam_report.ok and not cam_report.errors
+      and len(cam_report.toolpath.cuts) == len(cam_report.toolpath.passes) == 28,
+      cam_report.message)
+check("the first caster hole names its shortened lead",
+      "Caster Plate:1: Hole 8.5 mm (cut 2)" in cam_report.message
+      and "lead shortened to 3.5 mm" in cam_report.message,
+      cam_report.message)
 
 print("the caster")
 caster = Document.load(os.path.join(SRC, "Caster.icpart"))
