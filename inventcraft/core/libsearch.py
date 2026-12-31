@@ -121,6 +121,10 @@ OUTER = {"bearing": "D", "gt2-pulley": "teeth", "o-ring": "id",
          "nema-motor": "a", "slot-extrusion": "a"}
 WIDTH = {"bearing": "B", "gt2-pulley": "width"}
 
+# the same of a part family's column, by its label
+LABELS = {"inner": ("bore", "shaft diameter"),
+          "outer": ("outside diameter",), "width": ("width",)}
+
 # words that say nothing about which part
 STOP = {"for", "the", "and", "with", "under", "over", "below", "above",
         "long", "length", "wide", "width", "bore", "inside", "outside",
@@ -304,7 +308,9 @@ def _family_hits(text: str, want: Want) -> List[Hit]:
     low = " ".join(text.lower().split())
     bare = " %s " % re.sub(r"[^\w.]+", " ", low)
     tokens = set(bare.split())
-    # what is left once the numbers have been given to their columns
+    # a plain "bearing" is the ball bearing before it is a linear one
+    plain = {w for words, kinds in KINDS for w in words
+             if set(kinds) & set(want.kinds)}
     out: List[Hit] = []
     for listed in sp.part_families():
         fam = listed.table
@@ -314,6 +320,9 @@ def _family_hits(text: str, want: Want) -> List[Hit]:
         named = [w for w in want.words if w in words or any(
             v.startswith(w) or (len(v) > 3 and w.startswith(v))
             for v in words)]
+        # "ISO 15552" is that standard and not the next one
+        standard = [n for n in re.findall(r"\d{3,}", low)
+                    if n in re.findall(r"\d+", fam.standard + " " + fam.id)]
         order = fam.order_column()
         ordered = []
         for row in fam.rows if order else ():
@@ -337,8 +346,25 @@ def _family_hits(text: str, want: Want) -> List[Hit]:
             if m:
                 asked[column] = _num(m.group(1))
         frees = {f.name: f for f in fam.free}
+        # "for a 25 shaft under 50 OD", unless a column has that number
+        limits: Dict[str, Tuple[float, float]] = {}
+        for role, bound in want.limits.items():
+            column = next((c for c in fam.columns if fam.label(c).lower()
+                           in LABELS.get(role, ())), "")
+            if not column:
+                continue
+            if bound[0] != bound[1]:
+                asked.pop(column, None)
+            elif column in asked or bound[0] in asked.values():
+                continue
+            limits[column] = bound
         for row in fam.rows:
             if ordered and row["size"] not in ordered:
+                continue
+            if not ordered and any(
+                    isinstance(row.get(c), (int, float))
+                    and not _within(row[c], b, 0.05)
+                    for c, b in limits.items()):
                 continue
             if any(k in row and k not in frees and row[k] != v
                    for k, v in asked.items()):
@@ -357,7 +383,11 @@ def _family_hits(text: str, want: Want) -> List[Hit]:
             if not fits:
                 continue
             score = 10.0 * len(named) + (100.0 if ordered else 0.0) \
-                + 5.0 * len(asked)
+                + 5.0 * len(asked) + 20.0 * len(standard)
+            if named and plain.issuperset(named):
+                score -= 5.0
+            why += ["%s %g" % (fam.label(c), row[c]) for c in limits
+                    if isinstance(row.get(c), (int, float))]
             for column in fam.choices():
                 value = row.get(column)
                 if isinstance(value, str) and column != "size":
@@ -366,8 +396,9 @@ def _family_hits(text: str, want: Want) -> List[Hit]:
                     why.append("%s %s" % (column, value))
                 elif column in asked:
                     why.append("%s %g" % (column, value))
-            if _names(bare, str(row["size"])) \
-                    or str(row["size"]).lower() in tokens:
+            # a "25 mm" that was the shaft is not the size's name as well
+            if not limits and (_names(bare, str(row["size"]))
+                               or str(row["size"]).lower() in tokens):
                 score += 5.0
             if ordered:
                 why.insert(0, "%s %s" % (order[len(tables.PROP):],
