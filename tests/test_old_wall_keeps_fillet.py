@@ -82,4 +82,9 @@ assert not doc.wall_dependents(doc.features[1])
 doc.features[1].suppressed = True
 assert doc.wall_dependents(doc.features[1])
 print("PASS a wall that was not built stays guarded", flush=True)
-os._exit(0)
+# Exercise the window's real shutdown instead of tearing down native
+# libraries with the viewer still active.
+assert win.close()
+pump()
+assert not win.isVisible()
+print("PASS main window closed", flush=True)
