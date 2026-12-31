@@ -82,6 +82,8 @@ def _note(doc, sheet, view: View, text: str, x: float, y: float,
         note.box = [float(box[0]), float(box[1])]
     if frame:
         note.frame = True
+    if text.startswith(("BEND  ", "POINT  ")):
+        note.read = text        # a bend table: read off the part, not typed
     return doc.add_annotation(sheet, note)
 
 
@@ -1034,7 +1036,8 @@ def _written(doc, sheet):
                 or len(note.points) < 2:
             continue
         said = note.caption(doc.view_scale(sheet, view)
-                            if view is not None else 1.0)
+                            if view is not None else 1.0,
+                            doc.styles.get("dimension"))
         h = note.size or size
         w = len(said) * h * 0.62
         x, y = dwg.label_at(note, doc.styles.get("dimension"))
@@ -1172,7 +1175,8 @@ def _dimension_lines(doc, sheet, views):
                    and _meets_strip(line.points, a, (ux, uy), long)
                    for line in getattr(v.projection, "lines", ())):
                 out.append(("the dimension %s" % note.caption(
-                    doc.view_scale(sheet, v)), "the lines of " + title))
+                    doc.view_scale(sheet, v), doc.styles.get("dimension")),
+                    "the lines of " + title))
     return out
 
 

@@ -811,7 +811,8 @@ def inspect(doc: str = "", expected: Optional[Dict[str, Any]] = None,
     printer ("Bambu A1 mini", "Bambu A1", "Kobra 3 Max") adds a print
     check for that printer with ``up`` (+Z, -Y ...) pointing up: bed fit,
     overhangs, bridges, thin walls, holes on their side, time and grams,
-    and the best way up with why. "all", or several names with commas,
+    the steepest overhangs with angle (0 a wall, 90 a ceiling, past 45
+    wants supports), place and face, and the best way up with why. "all", or several names with commas,
     plans it instead: every part to print of an assembly, with its count,
     spread over the printers, with plates, hours and grams for each.
 
@@ -1020,7 +1021,10 @@ ic://schema/op/{type} (list: ic://schema/ops); an unknown field is
 refused with the list of fields it takes.
 Printed-part and joint features place themselves by sketch points:
 point_ids takes the sketch's point names (["h1", "h2"]); none means
-every point. body_joint {kind finger|tabs|dovetail|twist, body_a?,
+every point. To hold two printed parts together: twist_lock (turn to
+lock), snap_fit, a printable thread on a peg and in its hole, dovetail,
+lip on a case's rim, screws in a boss or heat-set inserts (hole_type
+insert). body_joint {kind finger|tabs|dovetail|twist, body_a?,
 body_b?} finds where two bodies of the part meet by itself.
 
 Tree ops:
@@ -1153,12 +1157,11 @@ def _compact(result: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _feature_types() -> str:
-    """Every feature type there is, wrapped for the build notes, so the
-    list cannot fall behind the features."""
+    """Every feature type there is, wrapped for the build notes. From a
+    list of names, as this process never loads the features themselves."""
     import textwrap
-    from ..core.features import FEATURE_TYPES
-    return textwrap.fill(" ".join(["sketch"] + sorted(
-        t for t in FEATURE_TYPES if t != "sketch")), 70)
+    from ..bridge.feature_names import FEATURE_NAMES
+    return textwrap.fill(" ".join(FEATURE_NAMES), 70)
 
 
 BUILD_DOC = BUILD_DOC.replace("@TYPES@", _feature_types())
@@ -2253,8 +2256,13 @@ def assembly_tool(action: str, doc: str = "", dry_run: bool = False,
       Symmetric patterns may have several valid orientations. Review first.
     bolt_plan {component, port?, kind?, size?, washers?} plans only. Choose
       one mouth per hole. Review the stack before using placement.
-    verify {component?, budget? seconds (30), limit? pairs (1000)} interference
-      on visible bodies. Follow resume until complete. Collect failures and pairs from every page.
+    verify {component? | components?, against?, budget? seconds (30), limit?
+      pairs (1000)} interference on visible bodies: all, or only the chosen
+      ones with the rest (or with against). Follow resume until complete.
+      Collect failures and pairs from every page. With moves [{move?
+      [x, y, z], turn? degrees, axis?, about?, name?}] it tries the chosen
+      ones, as one, at each place counted from where they are, and answers
+      the overlap there; nothing moves. For a twist lock, a lid, a snap.
     Pass args.revision to reject stale plans and args.compact=true for
     before/after motion (first ten changed poses) instead of all components.
     Existing actions (ports, drive, keepouts, clashes, check and calc read):
@@ -2493,8 +2501,8 @@ def model_annotation(action: str = "list", doc: str = "",
 
 
 @server.tool(annotations=CHANGE)
-def simulate(action: str = "run", doc: str = "", study: str = "",
-             kind: str = "",
+async def simulate(ctx: Context, action: str = "run", doc: str = "",
+             study: str = "", kind: str = "",
              supports: Optional[List[Dict[str, Any]]] = None,
              loads: Optional[List[Dict[str, Any]]] = None,
              settings: Optional[Dict[str, Any]] = None,
@@ -2531,16 +2539,14 @@ def simulate(action: str = "run", doc: str = "", study: str = "",
 
     Set materials first. But for contact, touching parts count as fully
     welded. Read ic://guide/simulation before trusting a number."""
-    result = _call("simulate", action=action, doc=doc or None, study=study,
-                   kind=kind, supports=supports, loads=loads,
-                   settings=settings, gravity=gravity,
-                   fineness=fineness, refine=refine, leave_out=leave_out,
-                   show=show, view=view, scale=scale,
-                   width=min(int(width), safety.MAX_IMAGE_SIDE),
-                   height=min(int(height), safety.MAX_IMAGE_SIDE),
-                   picture_too=picture,
-                   expected_revision=None if action == "list"
-                   else _changing(doc))
+    result = await _long(
+        ctx, "simulate", action=action, doc=doc or None, study=study,
+        kind=kind, supports=supports, loads=loads, settings=settings,
+        gravity=gravity, fineness=fineness, refine=refine,
+        leave_out=leave_out, show=show, view=view, scale=scale,
+        width=min(int(width), safety.MAX_IMAGE_SIDE),
+        height=min(int(height), safety.MAX_IMAGE_SIDE), picture_too=picture,
+        expected_revision=None if action == "list" else _changing(doc))
     if isinstance(result, dict) and "png_base64" in result:
         return _picture(result)
     return result

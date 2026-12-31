@@ -3,6 +3,7 @@ from collections import Counter, defaultdict
 from dataclasses import asdict
 import heapq
 import math
+import time
 
 from ..core import asmtools, ports
 from .assembly_ops import find_occurrence, find_interference
@@ -162,6 +163,112 @@ def bolt_plan(d, focus, args, start, limit):
                      "Verify threads, grip, access and hardware before placement.")
 
 
+def _several(d, value, what):
+    """Ids of visible components, from one name or a list of them."""
+    out = set()
+    for one in value if isinstance(value, (list, tuple)) else [value]:
+        o = find_occurrence(d, one, what)
+        if o.suppressed or o.shape is None or not o.visible:
+            raise BridgeError("BAD_VALUE", "%s: %s is not a visible active "
+                              "component with a body" % (what, o.name))
+        out.add(o.id)
+    if not out:
+        raise BridgeError("BAD_VALUE", "%s names no component" % what)
+    return out
+
+
+def _vector(value, what):
+    if isinstance(value, str):
+        text = value.strip().upper()
+        sign = -1.0 if text.startswith("-") else 1.0
+        if text.lstrip("+-") in ("X", "Y", "Z"):
+            return [sign * (c == text.lstrip("+-")) for c in "XYZ"]
+    try:
+        out = [float(c) for c in value]
+    except (TypeError, ValueError):
+        out = []
+    if len(out) != 3 or not all(map(math.isfinite, out)):
+        raise BridgeError("BAD_VALUE", "%s is [x, y, z]%s"
+                          % (what, " or X, Y, Z" if what == "axis" else ""))
+    return out
+
+
+def _location(move, n):
+    """{"turn": degrees, "axis", "about", "move"}: turned first, then moved,
+    in the assembly's coordinates, from where the components are now."""
+    from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
+    from OCP.TopLoc import TopLoc_Location
+    fields = {"name", "move", "turn", "axis", "about"}
+    if not isinstance(move, dict) or set(move) - fields or not (
+            {"move", "turn"} & set(move)):
+        raise BridgeError(
+            "BAD_VALUE", "moves[%d]: give move, or turn with axis and about"
+            % n, ['{"move": [0, 0, 5], "turn": 30, "axis": "Z", '
+                  '"about": [0, 0, 0]}'])
+    if {"axis", "about"} & set(move) and "turn" not in move:
+        raise BridgeError("BAD_VALUE", "moves[%d]: axis and about go with "
+                          "turn (degrees)" % n)
+    turned, shifted = gp_Trsf(), gp_Trsf()
+    if "turn" in move:
+        angle = move["turn"]
+        axis = _vector(move.get("axis", "Z"), "axis")
+        if isinstance(angle, bool) or not isinstance(angle, (int, float)) \
+                or not math.isfinite(angle) or not any(axis):
+            raise BridgeError("BAD_VALUE", "moves[%d]: turn is in degrees, "
+                              "about an axis with a length" % n)
+        turned.SetRotation(gp_Ax1(gp_Pnt(*_vector(
+            move.get("about", [0, 0, 0]), "about")), gp_Dir(*axis)),
+            math.radians(angle))
+    shifted.SetTranslation(gp_Vec(*_vector(move.get("move", [0, 0, 0]),
+                                           "move")))
+    return TopLoc_Location(shifted.Multiplied(turned))
+
+
+def _tried(ws, d, chosen, against, moves, start, limit, budget, small):
+    """The overlap of the chosen components, as one, at each of a list of
+    places. Nothing is moved."""
+    if not isinstance(moves, (list, tuple)) or not 1 <= len(moves) <= 1000:
+        raise BridgeError("BAD_VALUE", "moves is a list of 1 to 1000 places")
+    places = [_location(m, n) for n, m in enumerate(moves)]
+    if start >= len(places):
+        raise BridgeError("BAD_VALUE", "start is %d; there are %d moves"
+                          % (start, len(places)))
+    began, rows, at = time.perf_counter(), [], start
+    while at < len(places) and len(rows) < limit:
+        left = budget - (time.perf_counter() - began)
+        if rows and (left <= 0 or ws.should_cancel and ws.should_cancel()):
+            break
+        got = find_interference(
+            d, small, budget=max(left, 0.1), focus=chosen, against=against,
+            moved=places[at], cancelled=ws.should_cancel)
+        if rows and not got["complete"]:
+            break                   # begun again, with a whole budget
+        row = dict(n=at, volume_mm3=round(sum(
+            p["volume_mm3"] for p in got["pairs"]), 3), pairs=got["pairs"])
+        if moves[at].get("name"):
+            row["name"] = moves[at]["name"]
+        for key in ("not_tested", "failed"):
+            if got.get(key):
+                row[key] = got[key]
+        row["clear"] = not (got["pairs"] or got.get("not_tested")
+                            or got.get("failed"))
+        rows.append(row)
+        at += 1
+        if ws.progress:
+            ws.progress(at, len(places), "place %d" % at)
+    out = dict(moves=rows, clear=[r["n"] for r in rows if r["clear"]],
+               moves_total=len(places),
+               complete=at >= len(places) and not any(
+                   "not_tested" in r for r in rows),
+               min_volume_mm3=small,
+               note="Each place is counted from where the components are "
+                    "now; nothing was moved. Screws' own threads count as "
+                    "overlap here.")
+    if at < len(places):
+        out["next_start"] = at
+    return out
+
+
 def query(ws, entry, action, args):
     d = entry.document
     start = _number(args, "start", 0, 10000000)
@@ -182,13 +289,41 @@ def query(ws, entry, action, args):
         budget = _number(args, "budget", 30, 120)
         if not budget:
             raise BridgeError("BAD_VALUE", "Use a positive time budget")
-        result = find_interference(d, budget=budget, start=start,
-                                   progress=ws.progress, cancelled=ws.should_cancel,
-                                   pair_limit=limit, focus={focus.id} if focus else None)
+        small = _number(args, "min_volume", 0.01, 1e9)
+        if focus and args.get("components") is not None:
+            raise BridgeError("BAD_VALUE", "Give component or components, "
+                              "not both")
+        chosen = {focus.id} if focus else (
+            _several(d, args["components"], "components")
+            if args.get("components") is not None else None)
+        against = (_several(d, args["against"], "against")
+                   if args.get("against") is not None else None)
+        if chosen is None and (against or args.get("moves") is not None):
+            raise BridgeError("BAD_VALUE", "against and moves need the "
+                              "components they are for")
+        if against and against & chosen:
+            raise BridgeError("BAD_VALUE", "against names a component that "
+                              "is among the chosen ones")
+        if args.get("moves") is not None:
+            result = _tried(ws, d, chosen, against, args["moves"], start,
+                            limit, budget, small)
+        else:
+            result = find_interference(
+                d, small, budget=budget, start=start, progress=ws.progress,
+                cancelled=ws.should_cancel, pair_limit=limit, focus=chosen,
+                against=against)
         if focus:
             result["component"] = focus.name
-        result["scope"] = ("visible pairs involving the component" if focus
-                           else "visible active bodies")
+        elif chosen:
+            result["chosen"] = [o.name for o in d.occurrences
+                                if o.id in chosen]
+        if against:
+            result["against"] = [o.name for o in d.occurrences
+                                 if o.id in against]
+        result["scope"] = ("visible pairs between the two groups" if against
+                           else "visible pairs involving the component" if focus
+                           else "visible pairs involving the chosen components"
+                           if chosen else "visible active bodies")
         result["excluded"] = sum(not o.visible or o.shape is None for o in d.active())
         result["dof"] = d.last_report.dof
         result["failed_constraints"] = sum(bool(c.error) for c in d.constraints if not c.suppressed)

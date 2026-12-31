@@ -6,8 +6,9 @@
   out, which the toolpath is offset by half of), its feeds, and for the
   torch its pierce height, pierce delay and cut height.  Your own go in
   the settings folder as ``processes.json``, and replace a built-in one
-  of the same name. Set "arcs": true in a process only for controllers
-  accepting G17 G2/G3 with incremental I/J. Omitted means lines only.
+  of the same name. Set "arcs": true in a process, or tick it in Sheet
+  and Tool, only for controllers accepting G17 G2/G3 with incremental
+  I/J. Omitted means lines only.
 * ``plasma(report, process)``: a CAM sheet's compensated cuts as G-code
   for MyPlasm: millimetres, absolute, each cut a rapid to its start, the
   torch lit (M3), a pause to pierce, the cut, the torch out (M5).  The
@@ -26,7 +27,7 @@ import json
 import math
 import os
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import List, Optional, Tuple
 
 PLASMA = "plasma"
@@ -134,6 +135,30 @@ def save(process: Process) -> str:
     with open(path, "w", encoding="utf-8") as fp:
         json.dump([asdict(p) for p in mine], fp, indent=1)
     return path
+
+
+def set_arcs(name: str, on: bool) -> None:
+    """Real arcs on or off for one process, kept with your own.  A built-in
+    one that is as it came again is no longer kept as yours."""
+    found = find(name)
+    if found is None or found.arcs is on:
+        return
+    path = _file()
+    if os.path.exists(path):
+        # one that own() cannot read would be written over
+        with open(path, encoding="utf-8") as fp:
+            if not isinstance(json.load(fp), list) or not own():
+                raise ValueError("%s is not a list of processes" % path)
+    changed = replace(found, arcs=on)
+    if changed not in BUILT_IN:
+        save(changed)
+        return
+    mine = [asdict(p) for p in own() if p.name != found.name]
+    if mine:
+        with open(path, "w", encoding="utf-8") as fp:
+            json.dump(mine, fp, indent=1)
+    else:
+        os.remove(path)
 
 
 def for_thickness(thickness: float, kind: str = PLASMA) -> Optional[Process]:

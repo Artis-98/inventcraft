@@ -220,6 +220,12 @@ all ready to open and change.
 or the [latest release](https://github.com/Artis-98/inventcraft/releases/latest).
 It updates itself.
 
+**Windows without installing:** unpack `InventCraft-<version>-windows-x64.tar.xz`
+from the [releases](https://github.com/Artis-98/inventcraft/releases) (Windows
+11 opens it, or `tar -xf`) and start `InventCraft.exe`. Make a folder named
+`settings` beside it and the copy keeps its settings there, on a USB stick for
+example.
+
 **Linux:** an AppImage and a tar archive on every release; see
 [docs/LINUX.md](docs/LINUX.md).
 

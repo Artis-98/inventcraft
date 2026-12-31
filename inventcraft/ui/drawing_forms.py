@@ -14,7 +14,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..core import bom, drawing as dwg, hlr, titleblocks, viewsetup
+from ..core import bom, drawing as dwg, drawunits, hlr, titleblocks, viewsetup
 from ..core.drawing import (AUXILIARY, BASE, DETAIL, SECTION, WITH_HIDDEN)
 from . import icons
 from .cadform import group, heading, row
@@ -179,7 +179,8 @@ def second_box(value: str, own: bool = False) -> QtWidgets.QComboBox:
     if own:
         box.addItem("By Style", "")
     box.addItem("None", "none" if own else "")
-    for unit, name in (("in", "Inches"), ("ft", "Feet"),
+    for unit, name in (("mm", "Millimetres"), ("in", "Inches"),
+                       ("ft", "Feet"),
                        ("cm", "Centimetres"), ("m", "Metres")):
         box.addItem(name, unit)
     box.setCurrentIndex(max(0, box.findData(value)))
@@ -211,6 +212,9 @@ class DimensionDialog(DrawForm):
                          "after it, or tick Override Displayed Value to "
                          "show something else.", "dimension")
         self.doc, self.sheet, self.note = doc, sheet, note
+        # tolerances are typed in what the sheet is written in
+        self.per = (drawunits.PER_INCH
+                    if doc.size_unit == drawunits.INCH else 1.0)
         view = sheet.view(note.view)
         self.scale = doc.view_scale(sheet, view) if view else 1.0
         self.setMinimumWidth(430)
@@ -254,7 +258,8 @@ class DimensionDialog(DrawForm):
         bare = copy.copy(note)
         bare.text = bare.prefix = bare.suffix = bare.tolerance = ""
         form = FormRows()
-        self.model_value = QtWidgets.QLabel(bare.caption(self.scale))
+        self.model_value = QtWidgets.QLabel(bare.caption(
+            self.scale, doc.styles.get("dimension")))
         form.add("Measured", self.model_value)
         self.instead = QtWidgets.QCheckBox("Show something else instead")
         self.instead.setChecked(bool(note.text))
@@ -284,10 +289,12 @@ class DimensionDialog(DrawForm):
                 (self.upper, note.upper, "+ ", "Upper"),
                 (self.lower, note.lower, "\u2212 ", "Lower")):
             spin.setRange(-1000.0, 1000.0)
-            spin.setDecimals(4)
-            spin.setSingleStep(0.01)
+            spin.setDecimals(4 if self.per == 1.0 else 5)
+            spin.setSingleStep(0.01 if self.per == 1.0 else 0.001)
             spin.setPrefix(sign)
-            spin.setValue(value)
+            if self.per != 1.0:
+                spin.setSuffix(" in")
+            spin.setValue(value / self.per)
             form.add(words, spin)
         self.hole, self.shaft = QtWidgets.QComboBox(), QtWidgets.QComboBox()
         for combo, fits, words in ((self.hole, HOLE_FITS, "Hole"),
@@ -390,8 +397,8 @@ class DimensionDialog(DrawForm):
             note.text = self.shown.text().strip()
         note.size = self.height.value()
         note.tolerance = self.method.currentData() or ""
-        note.upper = self.upper.value()
-        note.lower = self.lower.value()
+        note.upper = self._typed_in(self.upper, self.note.upper)
+        note.lower = self._typed_in(self.lower, self.note.lower)
         note.fit = self.fit_text()
         note.precision = self.precision.value()
         note.second = self.second.currentData() or ""
@@ -399,6 +406,12 @@ class DimensionDialog(DrawForm):
             self.inspect_label.text().strip().replace("|", "/"),
             self.inspect_rate.currentText().strip().replace("|", "/")) \
             if self.inspected.isChecked() else ""
+
+    def _typed_in(self, spin, was: float) -> float:
+        """A tolerance's millimetres; one left alone is what it was."""
+        if abs(spin.value() - was / self.per) < 0.51 * 10 ** -spin.decimals():
+            return was
+        return round(spin.value() * self.per, 6)
 
     def _show(self) -> None:
         import copy
@@ -446,7 +459,9 @@ class DimensionDialog(DrawForm):
         found = tollib.from_model(part, size) if part is not None else None
         if found is None:
             self.model_said.setText("The model has no tolerance on a "
-                                    "%.3f size." % size)
+                                    "%s size." % (
+                                        "%.3f" % size if self.per == 1.0 else
+                                        "%.4f in" % (size / self.per)))
             return None
         name, text = found
         tol = tollib.parse(text, size)
@@ -456,11 +471,11 @@ class DimensionDialog(DrawForm):
             self._set_fit(text.strip())
         elif abs(tol.upper + tol.lower) < 1e-12:
             self.method.setCurrentIndex(self.method.findData("symmetric"))
-            self.upper.setValue(tol.upper)
+            self.upper.setValue(tol.upper / self.per)
         else:
             self.method.setCurrentIndex(self.method.findData("deviation"))
-            self.upper.setValue(tol.upper)
-            self.lower.setValue(abs(tol.lower))
+            self.upper.setValue(tol.upper / self.per)
+            self.lower.setValue(abs(tol.lower) / self.per)
         self.model_said.setText("%s: %s" % (name, text))
         return found
 
@@ -486,6 +501,12 @@ class DimensionDialog(DrawForm):
             spin.setValue(value)
             form.addRow(label, spin)
             spins.append(spin)
+        inch = QtWidgets.QSpinBox()
+        inch.setRange(1, 6)
+        inch.setValue(style.places)
+        inch.setSuffix(" decimals")
+        if self.doc.size_unit == drawunits.INCH:
+            form.addRow("Inches", inch)
         second = second_box(style.second)
         places = QtWidgets.QSpinBox()
         places.setRange(0, 6)
@@ -503,6 +524,7 @@ class DimensionDialog(DrawForm):
              style.line_width) = (s.value() for s in spins)
             style.second = second.currentData() or ""
             style.second_places = places.value()
+            style.places = inch.value()
             self.doc.styles["dimension"] = style
             self.doc.modified = True
 
@@ -958,7 +980,10 @@ class SymbolDialog(DrawForm):
               dwg.OWN: "Symbol"}
 
     def __init__(self, parent, kind: str, letter: str = "A",
-                 note=None) -> None:
+                 note=None, style=None) -> None:
+        # the drawing's dimension style: sizes are typed and shown in what
+        # it is written in, and kept in millimetres
+        self._style, self._was = style, ""
         super().__init__(parent, self.TITLES.get(kind, "Symbol"),
                          {dwg.SURFACE: "A is the roughness, B how the "
                           "surface is made, C the sampling length, D the "
@@ -1277,6 +1302,12 @@ class SymbolDialog(DrawForm):
 
     def _fill(self, note) -> None:
         """What a placed symbol says, to be changed."""
+        self._was = note.text
+        note = SimpleNamespace(
+            text=drawunits.symbol(self.kind, note.text, self._style),
+            shape=getattr(note, "shape", ""),
+            turn=getattr(note, "turn", 0.0), flip=getattr(note, "flip", False),
+            scale=getattr(note, "scale", 1.0))
         self.turn.setValue(float(getattr(note, "turn", 0.0) or 0.0))
         self.flip.setChecked(bool(getattr(note, "flip", False)))
         self.grow.setValue(int(round((getattr(note, "scale", 1.0)
@@ -1355,7 +1386,10 @@ class SymbolDialog(DrawForm):
                 "scale": self.grow.value() / 100.0}
 
     def values(self) -> dict:
-        return dict(self._words(), **self.stance())
+        said = self._words()
+        said["text"] = drawunits.typed(self.kind, said["text"], self._style,
+                                       self._was)
+        return dict(said, **self.stance())
 
     def _words(self) -> dict:
         if self.kind == dwg.SURFACE:

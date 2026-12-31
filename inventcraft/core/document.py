@@ -789,7 +789,9 @@ class Document:
     def title(self) -> str:
         if self.path:
             return os.path.splitext(os.path.basename(self.path))[0]
-        return "Part%d" % getattr(self, "untitled", 1)
+        # what whoever made it called it, until it has a file
+        return getattr(self, "called", "") or "Part%d" % getattr(
+            self, "untitled", 1)
 
     def new_id(self) -> int:
         i = self._next_id

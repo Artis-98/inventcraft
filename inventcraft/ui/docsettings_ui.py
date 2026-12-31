@@ -14,9 +14,8 @@ import os
 from PySide6 import QtWidgets
 
 from ..core import fileformat
-from ..core.drawing import SIZE_UNIT
 from . import icons
-from .panels import DRAWING_UNITS
+from .panels import DRAWING_UNITS, offer_units
 
 STYLES = (("shaded_edges", "Shaded with edges"), ("shaded", "Shaded"),
           ("wireframe", "Wireframe"), ("xray", "X-ray"))
@@ -81,8 +80,9 @@ class DocumentSettingsDialog(QtWidgets.QDialog):
             unitlib.known(getattr(self.document, "units", "mm") or "mm"))))
         self.units.setToolTip("What lengths are shown and typed in")
         if self.drawing:
-            self.units.setCurrentIndex(self.units.findData(SIZE_UNIT))
-            self.units.setEnabled(False)
+            self.units.setCurrentIndex(
+                self.units.findData(self.document.size_unit))
+            offer_units(self.units, True)
             self.units.setToolTip(DRAWING_UNITS)
         form.addRow("Length", self.units)
         angle = QtWidgets.QLabel("Degrees")
@@ -125,8 +125,10 @@ class DocumentSettingsDialog(QtWidgets.QDialog):
     def apply(self) -> None:
         host, document = self.host, self.document
         unit = self.units.currentData()
-        if unit and not self.drawing \
-                and unit != getattr(document, "units", "mm"):
+        if self.drawing:
+            if unit and unit != document.size_unit:
+                host.change_units(unit)
+        elif unit and unit != getattr(document, "units", "mm"):
             host.change_units(unit)
         if self.drawing:
             standard = self.standard.currentData() or "ISO"

@@ -349,7 +349,9 @@ def _family_hits(text: str, want: Want) -> List[Hit]:
     low = " ".join(text.lower().split())
     bare = " %s " % re.sub(r"[^\w.]+", " ", low)
     tokens = set(bare.split())
-    # what is left once the numbers have been given to their columns
+    # a plain "bearing" is the ball bearing before it is a linear one
+    plain = {w for words, kinds in KINDS for w in words
+             if set(kinds) & set(want.kinds)}
     out: List[Hit] = []
     for listed in sp.part_families():
         fam = listed.table
@@ -359,6 +361,9 @@ def _family_hits(text: str, want: Want) -> List[Hit]:
         named = [w for w in want.words if w in words or any(
             v.startswith(w) or (len(v) > 3 and w.startswith(v))
             for v in words)]
+        # "ISO 15552" is that standard and not the next one
+        standard = [n for n in re.findall(r"\d{3,}", low)
+                    if n in re.findall(r"\d+", fam.standard + " " + fam.id)]
         order = fam.order_column()
         ordered = []
         for row in fam.rows if order else ():
@@ -424,7 +429,10 @@ def _family_hits(text: str, want: Want) -> List[Hit]:
             if not fits:
                 continue
             score = score_named + (100.0 if ordered else 0.0) \
-                + (0.0 if want.kinds else 5.0 * len(asked))
+                + (0.0 if want.kinds else 5.0 * len(asked)) \
+                + 20.0 * len(standard)
+            if named and plain.issuperset(named):
+                score -= 5.0
             for column in fam.choices():
                 value = row.get(column)
                 if isinstance(value, str) and column != "size":

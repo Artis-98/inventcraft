@@ -3421,16 +3421,21 @@ class MainWindow(QtWidgets.QMainWindow):
 
         A part can be converted, which keeps its size, or keep its
         numbers, which rescales it: the second is for a part drawn in the
-        wrong unit, or a file that came in without one.  An assembly or a
-        drawing only has the first; its size is its parts'.
+        wrong unit, or a file that came in without one.  An assembly only
+        has the first; its size is its parts'.  A drawing is written in
+        millimetres or in inches, and asks nothing.
         """
         from ..core import units as unitlib
 
+        if self.in_drawing:
+            # on a sheet the active document is an empty part behind it
+            self.drawing_ui.write_in(unit)
+            self._sync_units()
+            return
         document = self.active_document
         unit = unitlib.known(unit)
         old = unitlib.known(getattr(document, "units", "mm") or "mm")
-        if document is None or unit == old or self.in_drawing:
-            # on a sheet the active document is an empty part behind it
+        if document is None or unit == old:
             self._sync_units()
             return
         how = "convert"
@@ -3517,14 +3522,16 @@ class MainWindow(QtWidgets.QMainWindow):
         self.status_message.setText(text)
 
     def _sync_units(self) -> None:
-        from ..core.drawing import SIZE_UNIT
+        from ..core.drawunits import UNITS
         from .panels import DRAWING_UNITS
 
         document = self.active_document
         unit = getattr(document, "units", "mm") or "mm"
         if self.in_drawing:
-            unit = SIZE_UNIT
-        self.status_units.setEnabled(not self.in_drawing)
+            document = self.drawing
+            unit = document.size_unit
+        for key, action in self._unit_actions.items():
+            action.setEnabled(not self.in_drawing or key in UNITS)
         self.status_units.setToolTip(
             DRAWING_UNITS if self.in_drawing else
             "Units of this document. Changing them changes how lengths are "

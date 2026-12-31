@@ -49,8 +49,10 @@ check("and in its title block", dwg.properties_for(
 check("and something to save", win.drawing.modified)
 check("the author is still there",
       win.drawing.properties.get("Author") == "Somebody")
-check("its unit is mm and stays", form.units_combo.currentData() == "mm"
-      and not form.units_combo.isEnabled())
+check("its unit is mm, or in", form.units_combo.currentData() == "mm"
+      and form.units_combo.isEnabled() and [
+          form.units_combo.itemData(i) for i in range(form.units_combo.count())
+          if form.units_combo.model().item(i).isEnabled()] == ["mm", "in"])
 path = win.drawing.save(os.path.join(tempfile.mkdtemp(), "Bracket"))
 check("and in the file", dwg.DrawingDocument.load(path).properties.get(
     "Title") == "Bracket")
@@ -70,8 +72,8 @@ docsettings_ui.DocumentSettingsDialog.exec = turn
 was = win.drawing.standard
 win.document_settings()
 check("are the drawing's", seen[0].document is win.drawing)
-check("its unit is mm and stays", seen[0].units.currentData() == "mm"
-      and not seen[0].units.isEnabled())
+check("its unit is mm, or in", seen[0].units.currentData() == "mm"
+      and seen[0].units.isEnabled())
 check("the standard is taken", win.drawing.standard != was,
       win.drawing.standard)
 win.drawing.undo()
