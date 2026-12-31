@@ -117,6 +117,10 @@ fixes and `one source` what could not be checked in a second place.
   (<https://law.resource.org/pub/in/bis/S01/is.2403.1991.pdf>), checked
   against cadbuildr's stdlib, <https://github.com/cadbuildr/stdlib>, commit
   `fd127fc`.
+* **Trapezoidal screws** (`trapezoidal-screw-iso-2904`): ISO 2902:1977 and
+  ISO 2904:1977, printed as IS 7008 parts 2 and 3
+  (<https://law.resource.org/pub/in/bis/S01/>), checked against bd_warehouse,
+  commit `27da3e2`.
 
 ## Rebuilding it
 
