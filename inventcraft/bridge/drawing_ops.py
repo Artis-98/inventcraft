@@ -34,7 +34,7 @@ import tempfile
 from typing import Any, Dict, List, Optional, Tuple
 
 from ..core import bom as core_bom
-from ..core import drawing as dwg
+from ..core import drawing as dwg, drawunits
 from ..core import fileformat, hlr, kernel, templates
 from ..core import views as viewgen
 from ..core import balloons as core_balloons
@@ -436,6 +436,7 @@ def _note_info(d: DrawingDocument, sheet: Sheet, n: Annotation
             out["inspect"] = n.inspect
         out["value"] = _num(n.measure() / scale
                             if n.kind != dwg.ANGULAR else n.measure())
+        out["value_deg" if n.kind == dwg.ANGULAR else "value_mm"] = out["value"]
         out["anchored"] = n.tied
     elif n.kind == BALLOON:
         out["item"] = n.item
@@ -443,7 +444,7 @@ def _note_info(d: DrawingDocument, sheet: Sheet, n: Annotation
         if n.attached:
             out["attached"] = [os.path.basename(c) for c in n.attached]
     else:
-        out["text"] = n.text
+        out["text"] = drawunits.text_of(n, d.styles.get("dimension"))
     if n.points and n.kind in (LEADER, NOTE):
         out["tip" if n.kind == LEADER else "at"] = [
             _num(c / scale) for c in n.points[0][:2]]
@@ -462,6 +463,7 @@ def tree(entry: Entry) -> Dict[str, Any]:
         pass
     out: Dict[str, Any] = {
         "standard": "%s (%s angle projection)" % (d.standard, d.angle),
+        "size_unit": d.size_unit,
         "properties": dict(d.properties), "sheets": []}
     for s in d.sheets:
         w, h = s.extent()
@@ -593,7 +595,7 @@ def drawing_create(ws: Workspace, source: Any = "", size: str = "A3",
                            name, path, overwrite, props)
     entry = ws.add(d, "drawing")
     info.update({"doc": entry.handle, "revision": entry.revision,
-                 "units": ops._units(entry)})
+                 "units": ops._units(entry), "size_unit": d.size_unit})
     info["summary"] = "drawing %s | %s %s | %s | rev %d" % (
         os.path.basename(d.path), d.active().size, d.active().orientation,
         d.standard, entry.revision)
@@ -2311,6 +2313,7 @@ DRAWING_TOOL_ACTIONS = {
                   "sheet, by name), at? [x, y] sheet mm, scale?, turn?, "
                   "leader? true (at is then what its arrow points at)}: "
                   "symbols of the user's own, kept on this computer",
+    "size_unit": "{unit: mm|in} writes the whole drawing in that unit",
     "dimension_style": "{second? in|ft|cm|m or '' for none, places?, "
                        "text_height?, arrow_size?}: every dimension of the "
                        "drawing; one alone by edit_feature (second, "
@@ -2404,6 +2407,25 @@ def drawing_tool(ws: Workspace, action: str, doc: str = "", view: Any = "",
     entry = ws.get(doc)
     d = need_drawing(entry)
     sh = _sheet(d, sheet)
+
+    if action == "size_unit":
+        unit = args.get("unit")
+        if unit not in drawunits.UNITS:
+            raise BridgeError("BAD_VALUE", "unit must be mm or in")
+
+        def unit_info(_changed, _report):
+            return {"action": action, "size_unit": d.size_unit,
+                    "unchanged_manual_notes": drawunits.own_words(d),
+                    "summary": "Drawing sizes in %s" % d.size_unit}
+
+        # As in the window, an old misleading header still needs correcting.
+        if unit == d.size_unit and d.units == dwg.SIZE_UNIT:
+            ops._check_revision(entry, expected_revision)
+            return dict(unit_info(False, None), doc=entry.handle,
+                        revision=entry.revision, units=ops._units(entry),
+                        dry_run=dry_run)
+        return _apply(entry, lambda: drawunits.set_unit(d, unit), unit_info,
+                      dry_run, "drawing_tool", expected_revision)
 
     if action == "check_layout":
         found = manual.overlaps(d)
