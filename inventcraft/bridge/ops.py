@@ -1489,8 +1489,11 @@ def render_view(ws: Workspace, doc: str = "", view: Any = "iso",
     return info
 
 
-def _drawn_decals(entry: Entry) -> List[Tuple[Any, str]]:
-    """The pictures stuck on what is shown: (face where it sits, file)."""
+def _drawn_decals(entry: Entry, moment=None) -> List[Tuple[Any, str]]:
+    """The pictures stuck on what is shown: (face where it sits, file).
+    ``moment`` is one of an animation, as for ``_drawn_items``; one on a
+    part that moves inside a sub-assembly is left out, as where that part
+    is then is not known by its file."""
     d = entry.document
     try:
         if entry.doc_type != "assembly":
@@ -1502,8 +1505,13 @@ def _drawn_decals(entry: Entry) -> List[Tuple[Any, str]]:
         out = []
         for o in d.active():
             path = d.component_path(o) if o.visible else None
+            if path and moment is not None and (
+                    o.id in moment.shapes
+                    or moment.opacity.get(o.id, 1.0) < 0.5):
+                continue            # and not on what is faded away
             if path:
-                where = o.placement.location()
+                where = (moment.placements.get(o.id, o.placement)
+                         if moment is not None else o.placement).location()
                 out += [(face.Moved(where), image)
                         for face, image in d.library.decals(path)]
         return out

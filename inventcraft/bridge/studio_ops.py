@@ -238,11 +238,12 @@ def pictures(entry, d, animation, at: List[float], view: Any, up: Any,
     drawn = [ops._drawn_items(entry, m) for m in moments]
     direction, vertical = render.view_direction(
         view, getattr(d, "view", None), up)
+    stuck = [ops._drawn_decals(entry, m) for m in moments]
     boxes = [kernel.bounding_box(it["shape"]) for items in drawn
              for it in items]
     whole = ([min(b[i] for b in boxes) for i in range(3)]
              + [max(b[i] for b in boxes) for i in range(3, 6)])
-    for t, moment, items in zip(at, moments, drawn):
+    for t, moment, items, decals in zip(at, moments, drawn, stuck):
         c, frame, box = moment.camera, None, whole
         way, vertical_now = direction, vertical
         if c is not None:
@@ -251,7 +252,7 @@ def pictures(entry, d, animation, at: List[float], view: Any, up: Any,
             vertical_now, frame, box = c["up"], (c["at"], c["scale"]), None
         png, _info_ = shade.render_items(
             items, way, vertical_now, (width, height), edges=True, focus=box,
-            frame=frame)
+            frame=frame, decals=decals)
         yield t, png, moment
 
 
