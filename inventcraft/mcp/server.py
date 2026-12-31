@@ -1021,7 +1021,10 @@ ic://schema/op/{type} (list: ic://schema/ops); an unknown field is
 refused with the list of fields it takes.
 Printed-part and joint features place themselves by sketch points:
 point_ids takes the sketch's point names (["h1", "h2"]); none means
-every point. body_joint {kind finger|tabs|dovetail|twist, body_a?,
+every point. To hold two printed parts together: twist_lock (turn to
+lock), snap_fit, a printable thread on a peg and in its hole, dovetail,
+lip on a case's rim, screws in a boss or heat-set inserts (hole_type
+insert). body_joint {kind finger|tabs|dovetail|twist, body_a?,
 body_b?} finds where two bodies of the part meet by itself.
 
 Tree ops:
