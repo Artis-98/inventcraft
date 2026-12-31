@@ -1153,12 +1153,11 @@ def _compact(result: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _feature_types() -> str:
-    """Every feature type there is, wrapped for the build notes, so the
-    list cannot fall behind the features."""
+    """Every feature type there is, wrapped for the build notes. From a
+    list of names, as this process never loads the features themselves."""
     import textwrap
-    from ..core.features import FEATURE_TYPES
-    return textwrap.fill(" ".join(["sketch"] + sorted(
-        t for t in FEATURE_TYPES if t != "sketch")), 70)
+    from ..bridge.feature_names import FEATURE_NAMES
+    return textwrap.fill(" ".join(FEATURE_NAMES), 70)
 
 
 BUILD_DOC = BUILD_DOC.replace("@TYPES@", _feature_types())
