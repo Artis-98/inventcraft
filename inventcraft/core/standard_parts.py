@@ -1,11 +1,13 @@
 """Standard parts for Place from Library, Inventor's Content Center.
 
-Two sources, one way of placing:
+Three sources, one way of placing:
 
 * steel profiles are the Frame Generator's own families (frames.py), so
   the library and Insert Frame always offer exactly the same categories,
   standards and sizes, your own families included;
-* bolts, screws, nuts and washers are tables here, by ISO standard.
+* bolts, screws, nuts and washers are tables here, by ISO standard;
+* part families (families.py) are a part drawn once and a table of its
+  sizes: the ones InventCraft comes with, and the user's own.
 
 A part is written to a file the first time a size is asked for and reused
 after.  The file remembers what it is (``Document.standard_part``), which is how
@@ -21,6 +23,7 @@ from typing import Any, Dict, List, Optional, Tuple
 PROFILE = "profile"
 FASTENER = "fastener"
 CONTENT = "content"
+FAMILY = "family"               # a part and a table of its sizes
 
 @dataclass
 class Family:
@@ -40,13 +43,14 @@ class Family:
     ranges: Dict[str, Tuple[float, float]] = field(default_factory=dict)
     source: str = ""
     licence: str = ""
+    table: Any = None           # the PartFamily behind it, when it is one
 
     def sizes(self) -> List[str]:
         return [str(r[0]) for r in self.rows]
 
     def row(self, size: str) -> Dict[str, float]:
         for r in self.rows:
-            if str(r[0]) == size:
+            if str(r[0]) == str(size):
                 return {c: float(v) for c, v in zip(self.columns, r[1:])}
         raise KeyError("%s has no size %s" % (self.name, size))
 
@@ -129,14 +133,43 @@ def content_families() -> List[Family]:
     return out
 
 
+def listed(fam: Any) -> Family:
+    """A part family as the library lists it, the columns that are
+    numbers for every size beside each."""
+    columns = fam.numbers()
+    return Family(fam.id, fam.name, fam.standard,
+                  fam.category or "Part Families", FAMILY, columns,
+                  [[r["size"]] + [r[c] for c in columns] for r in fam.rows],
+                  source=fam.source, licence=fam.licence, table=fam)
+
+
+def part_families(fresh: bool = False) -> List[Family]:
+    """The families that are a part and a table (families.py).  One with
+    the id of a standard part gives way to it."""
+    from . import families as tables
+
+    return [listed(fam) for fam in tables.library(fresh)]
+
+
 _fasteners: Optional[List[Family]] = None
 
 
-def families() -> List[Family]:
+def families(fresh: bool = False) -> List[Family]:
+    """Every family there is; ``fresh`` looks in the user's library
+    folders again for the ones filed there since."""
     global _fasteners
     if _fasteners is None:
         _fasteners = fastener_families() + content_families()
-    return profile_families() + list(_fasteners)
+    out = profile_families() + list(_fasteners)
+    ids = {fam.id for fam in out}
+    for fam in part_families(fresh):
+        if fam.id not in ids:
+            out.append(fam)
+        else:
+            from . import families as tables
+            tables.left_out[fam.table.path] = (
+                "a standard part has the same id, %s" % fam.id)
+    return out
 
 
 def family(family_id: str) -> Family:
@@ -148,17 +181,53 @@ def family(family_id: str) -> Family:
 
 # ------------------------------------------------------------- the spec
 
-def spec(family_id: str, size: str, length: float = 0.0) -> Dict[str, Any]:
+def spec(family_id: str, size: str, length: float = 0.0,
+         values: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
+    """What a part is made from.  ``values`` are a part family's free
+    ones; those not given are at their least."""
     fam = family(family_id)
-    out = {"family": fam.id, "size": str(size)}
+    out: Dict[str, Any] = {"family": fam.id, "size": str(size)}
+    if fam.table is not None:
+        from . import families as tables
+        held = tables.free_values(fam.table, str(size), values)
+        if held:
+            out["values"] = held
+        return out
     if fam.needs_length:
         out["length"] = float(length or fam.default_length)
     return out
 
 
+def same(a: Optional[Dict[str, Any]], b: Optional[Dict[str, Any]]) -> bool:
+    """Whether two parts are the same size of the same family, whatever
+    the table they were made from was like then."""
+    def plain(held):
+        return {k: v for k, v in (held or {}).items() if k != "stamp"}
+    return plain(a) == plain(b)
+
+
+def outdated(path: str, chosen: Dict[str, Any]) -> bool:
+    """Whether a part's own family, its table row or its backbone, has
+    been changed since the part was made.  The families InventCraft comes
+    with never say so: a new version leaves the parts of old projects as
+    they are."""
+    from . import families as tables
+
+    try:
+        fam = family(chosen["family"]).table
+        return fam is not None and fam.own \
+            and (spec_of(path) or {}).get("stamp") \
+            != tables.stamp(fam, chosen["size"])
+    except KeyError:
+        return False
+
+
 def part_name(chosen: Dict[str, Any]) -> str:
     """The file name a size is kept under: ISO 4017 M8 x 30."""
     fam = family(chosen["family"])
+    if fam.table is not None:
+        # other letters than the plain ones are kept: it is a user's name
+        return re.sub(r"[^\w. -]+", "-", description(chosen)).strip()
     text = "%s %s" % (fam.standard or fam.name, chosen["size"])
     if fam.needs_length:
         text += " x %s" % _trim(chosen.get("length", fam.default_length))
@@ -172,7 +241,11 @@ def _trim(value: float) -> str:
 
 def description(chosen: Dict[str, Any]) -> str:
     fam = family(chosen["family"])
-    text = " ".join(t for t in (fam.name, fam.standard, chosen["size"]) if t)
+    said = fam.standard and fam.standard in fam.name
+    text = " ".join(t for t in (fam.name, "" if said and fam.table
+                                else fam.standard, chosen["size"]) if t)
+    for value in (chosen.get("values") or {}).values():
+        text += " x %s" % _trim(value)
     if fam.needs_length:
         text += " x %s" % _trim(chosen.get("length", 0.0))
     return text
@@ -186,6 +259,8 @@ def write_part(chosen: Dict[str, Any], folder: str) -> str:
 
     fam = family(chosen["family"])
     os.makedirs(folder, exist_ok=True)
+    if fam.table is not None:
+        return _write_family(fam, chosen, folder)
     path = os.path.join(folder, part_name(chosen)
                         + fileformat.extension_for(fileformat.PART))
     if os.path.exists(path):
@@ -205,6 +280,58 @@ def write_part(chosen: Dict[str, Any], folder: str) -> str:
         doc.standard_part = dict(chosen)
         doc.save(path)
     return path
+
+
+def _write_family(fam: Family, chosen: Dict[str, Any], folder: str) -> str:
+    """A size of a part family.  A file of the same name that is something
+    else is left alone, and this one gets a number after its name."""
+    from . import families as tables
+    from . import fileformat
+
+    stem = os.path.join(folder, part_name(chosen))
+    extension = fileformat.extension_for(fileformat.PART)
+    for n in range(1, 1000):
+        path = stem + ("" if n == 1 else " (%d)" % n) + extension
+        if not os.path.exists(path):
+            break
+        if same(spec_of(path), chosen):
+            if not outdated(path, chosen):
+                return path
+            break
+    doc = build_size(chosen)
+    doc.standard_part = dict(chosen, stamp=tables.stamp(fam.table,
+                                                        chosen["size"]))
+    doc.save(path)
+    return path
+
+
+# the size last built, so what a window showed is not built again to place
+_built: Optional[Tuple[Tuple, Any]] = None
+
+
+def build_size(chosen: Dict[str, Any], keep: bool = False) -> Any:
+    """The part for a size of a part family, built but not saved.  With
+    ``keep`` it is held for the next one to ask for the same."""
+    from . import families as tables
+
+    global _built
+    fam = family(chosen["family"]).table
+    key = (fam.path, chosen["size"], tables.stamp(fam, chosen["size"]),
+           tuple(sorted((chosen.get("values") or {}).items())))
+    if _built is not None and _built[0] == key:
+        doc = _built[1]
+    else:
+        doc = tables.make(fam, chosen["size"], chosen.get("values"))
+        for name, text in (("Description", description(chosen)),
+                           ("Part Number", part_name(chosen))):
+            if tables.PROP + name not in fam.columns:
+                doc.properties[name] = text
+        # the backbone's own is not every size's
+        if fam.order_column() and tables.PROP + "Stock Number" \
+                not in fam.columns:
+            doc.properties.pop("Stock Number", None)
+    _built = (key, doc) if keep else None
+    return doc
 
 
 def _write_profile(path: str, fam: Family, chosen: Dict[str, Any]) -> None:
@@ -327,7 +454,8 @@ def spec_of(path: str) -> Optional[Dict[str, Any]]:
            os.path.getmtime(path))
     if key not in _seen:
         try:
-            _seen[key] = dict(Document.load(path).standard_part or {}) or None
+            _seen[key] = dict(Document.load(path, build=False)
+                              .standard_part or {}) or None
         except Exception:
             _seen[key] = None
     return _seen[key]

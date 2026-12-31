@@ -1,0 +1,15 @@
+# id: iso-8139-rod-eye
+# name: Spherical Rod Eye
+# standard: ISO 8139
+# category: Pneumatics/Rod Ends
+# source: ISO 8139:1991 Table 1, as its public preview prints it, https://cdn.standards.iteh.ai/samples/15221/8f3918ee944a4a84b92c506b08852f34/ISO-8139-1991.pdf; found the same in MitCad, https://github.com/mitcad/Mitcad commit 7016b9d, tools/libraries/pneumatic-cylinders, MIT. The outside of the eye is MitCad's own shape, inside the standard's largest; tap_depth is the standard's alone, tap the thread less its pitch
+# licence: MIT
+# keywords: rod end heim joint ball spherical bearing cylinder pneumatic AP6
+# choose: rod_thread
+# labels: rod_thread = Rod thread, bore = Bore, width = Width, eye_height = Pin height
+size,rod_thread,thread,tap,tap_depth,bore,width,eye_height
+M10x1.25,M10x1.25,10,8.75,20,10,14,43
+M12x1.25,M12x1.25,12,10.75,22,12,16,50
+M16x1.5,M16x1.5,16,14.5,28,16,21,64
+M20x1.5,M20x1.5,20,18.5,33,20,25,77
+M27x2,M27x2,27,25,51,30,37,110

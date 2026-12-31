@@ -505,7 +505,7 @@ r = rd.call("build", {"ops": [
 check("a number used again and again is flagged",
       any(x.startswith("12.5 mm used 5 times") for x in r.get("lint", [])),
       r.get("lint"))
-check("and counted in the summary", "lint: 1" in r["summary"], r["summary"])
+check("and counted in the summary", "1 number written out in several places" in r["summary"], r["summary"])
 f = rd.workspace.get().document.features[1]
 check("a field comment lands in the core's param_comments",
       f.param_comments == {"distance": "one bar of stock"}, f.param_comments)

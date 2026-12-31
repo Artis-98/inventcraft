@@ -11,6 +11,7 @@ can use it.
 fasteners/   bolts, screws, nuts, washers, pins, retaining rings, rods
 bearings/    ball bearings
 profiles/    steel shapes, copper tube and cable for the Frame Generator
+families/    parts of any shape: a backbone .icpart and its table
 LICENSES/    the licences the sources are under
 ```
 
@@ -93,9 +94,65 @@ each file says which:
   10 sizes, which makers vary by tenths): plain
   dimensions, given away as CC0-1.0.
 
+### Part families: pneumatics and machine parts
+
+In `families/`, a part (`.icpart`) and its table (`.csv`) each; the table's
+own header says the same in full. `square` of the ISO 15552 and ISO 21287
+cylinders is the largest the standards allow; a maker's may be smaller.
+
+* **MitCad** by the MitCad contributors, <https://github.com/mitcad/Mitcad>,
+  commit `7016b9d`, MIT. The cylinders ISO 15552, ISO 21287 and ISO 6432,
+  the rod clevis ISO 8140 and the rod eye ISO 8139,
+  each compared with the table in the standard's public preview; the
+  cylinder foot, flange and rear clevis. The foot and the rear clevis are in
+  no public standard: MitCad compared makers' tables for them, so check them
+  against the ones you buy.
+* **cadbuildr fabrication**, <https://github.com/cadbuildr/fabrication>,
+  commit `f1886c9`, MIT. The DIN rail 15 high and the 5.2 mm slots.
+* **build123d**, <https://github.com/build123d/build123d>, commit `a57e0e9`,
+  Apache-2.0. The DIN rail 7.5 high and the 6.2 mm slots, from
+  `examples/din_rail.py`.
+* **BOSL2** by Revar Desmera and contributors,
+  <https://github.com/BelfrySCAD/BOSL2>, commit `e3d3317`, BSD-2-Clause. The
+  NEMA 34 and 42 stepper motors, from `nema_steppers.scad`.
+* **DIN 705 shaft collars**: the sizes that IS 2995:1988 and
+  <https://www.fasten.it/en/norms/norm/din_705> have alike; 2.5, 10 and
+  36, where they differ, are left out. Plain dimensions, given away as
+  CC0-1.0.
+
 The files under LGPL-2.1-or-later stay under it, changed or not: anyone
 may use, copy and change them, and a changed copy handed on is under the
 same licence. The full texts are in `LICENSES/`.
+
+### Linear motion and drives
+
+The part families in `families/` are drawn by `tools/stdlib/families`, one
+script each. Sizes of a public standard are facts, given away as CC0-1.0
+where the table says so; a table's `typical` line says what no standard
+fixes and `one source` what could not be checked in a second place.
+
+* **IEC motors** (`motor-iec-60072`): feet and flanges from IEC 60072-1:2022
+  tables 1 and 2, in its publisher's free sample; shaft ends, flange
+  thickness and which flange a frame has from IS 1231:1974 and IS 2223:1983
+  (<https://law.resource.org/pub/in/bis/S05/>), which also have the feet and
+  flanges. Body diameter and length are in no standard: typical ones from
+  **cad-parts** by Liwuzhan, <https://github.com/liwuzhan/cad-parts>, commit
+  `e65285e`, MIT (`LICENSES/MIT cad-parts.txt`).
+* **Roller chain sprockets** (`sprocket-iso-606`): chain sizes, tooth form
+  and rim from ISO 606:1982, printed as IS 2403:1991
+  (<https://law.resource.org/pub/in/bis/S01/is.2403.1991.pdf>), checked
+  against cadbuildr's stdlib, <https://github.com/cadbuildr/stdlib>, commit
+  `fd127fc`.
+* **Trapezoidal screws** (`trapezoidal-screw-iso-2904`): ISO 2902:1977 and
+  ISO 2904:1977, printed as IS 7008 parts 2 and 3
+  (<https://law.resource.org/pub/in/bis/S01/>), checked against bd_warehouse,
+  commit `27da3e2`.
+* **Large linear ball bearings** (`linear-ball-bearing`): **BOSL2** by Revar
+  Desmera and its contributors, <https://github.com/BelfrySCAD/BOSL2>, commit
+  `e3d3317`, BSD-2-Clause (`LICENSES/BSD-2-Clause BOSL2.txt`), its only source.
+* **Parallel keys** (`parallel-key-iso-773`): IS 2048:1983
+  (<https://law.resource.org/pub/in/bis/S01/is.2048.1983.pdf>), the same as
+  BS 4235-1 at <https://roymech.org/Useful_Tables/Keyways/keyways.html>.
 
 ## Rebuilding it
 

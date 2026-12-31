@@ -1,0 +1,14 @@
+# id: nema-stepper
+# name: Large Stepper Motor
+# standard: NEMA ICS 16
+# category: Motion/Motors
+# source: BOSL2 by Revar Desmera and its contributors, https://github.com/BelfrySCAD/BOSL2 commit e3d3317, nema_steppers.scad, and nowhere else. Shafts of other diameters are sold too: check yours
+# licence: BSD-2-Clause
+# keywords: stepping motor NEMA 34 NEMA 42 CNC drive
+# choose: frame
+# labels: frame = Frame size, body_length = Body length, shaft_length = Shaft length, square = Body width, spacing = Hole spacing, hole = Hole diameter, shaft = Shaft diameter, pilot = Spigot diameter
+# free: body_length 40 300
+# free: shaft_length 10 120
+size,frame,square,pilot_height,pilot,spacing,hole,hole_depth,shaft
+NEMA 34,NEMA 34,86,2,73,69.6,6.5,10,14
+NEMA 42,NEMA 42,110,1.5,55.5,88.9,8.5,12.7,19

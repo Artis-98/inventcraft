@@ -32,9 +32,12 @@ def drawn_items(document, moment=None) -> List[Dict[str, Any]]:
     is one of an animation (core.studio)."""
     import dataclasses
     from . import fileformat, materials
+    from .parts import BodyLooks
     out: List[Dict[str, Any]] = []
 
     def add(name, shape, look, looks=None, names=None, part=""):
+        if isinstance(looks, BodyLooks):
+            look, names = looks.whole, [(n, None) for n in looks.names]
         if isinstance(looks, list):
             children = []
             it = TopoDS_Iterator(shape)
@@ -75,6 +78,8 @@ def drawn_items(document, moment=None) -> List[Dict[str, Any]]:
             if fileformat.is_assembly(path):
                 looks = document.library.looks(path)
                 names = document.library.called(path)
+            else:
+                looks = document.library.body_looks(path)
         first = len(out)
         add(o.name, placed, look, looks, names)
         if solid < 1.0:
@@ -96,14 +101,8 @@ def items(document) -> List[Dict[str, Any]]:
     if not bodies:
         return [{"name": document.title, "shape": document.shape,
                  "look": whole}]
-    import dataclasses
-    colours = getattr(document, "body_colours", None) or {}
     return [{"name": b.name, "shape": b.shape,
-             "look": document.appearance_of(b.name) or (
-                 dataclasses.replace(whole, colour=colours[b.name],
-                                     texture="")
-                 if b.name in colours else whole)}
-            for b in bodies]
+             "look": document.look_of(b.name)} for b in bodies]
 
 
 def _triangles(shape: TopoDS_Shape):

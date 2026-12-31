@@ -1,0 +1,20 @@
+# id: iso-21287-cylinder
+# name: Compact Pneumatic Cylinder
+# standard: ISO 21287
+# category: Pneumatics/Cylinders
+# source: ISO 21287:2004 Table 2, as its public preview prints it, https://cdn.standards.iteh.ai/samples/34465/2ba250bf03e04ceba730d4fcfbc445f8/ISO-21287-2004.pdf; found the same in MitCad, https://github.com/mitcad/Mitcad commit 7016b9d, tools/libraries/pneumatic-cylinders, MIT, which the rod diameter (not in the standard) and the ports' core holes are from. square is the largest the standard allows, a maker's may be smaller
+# licence: MIT
+# keywords: pneumatic air cylinder actuator piston compact short stroke
+# choose: bore
+# labels: bore = Bore, stroke = Stroke, extension = Extension, rod = Rod diameter, square = Body width, spacing = Hole spacing, length = Length without stroke
+# free: stroke 5 500 1
+# free: extension 0 500
+size,bore,square,spacing,mount_thread,tap,tap_depth,length,rod,rod_out,rod_thread,thread,thread_length,port_thread,port,port_in
+20,20,38,22,M5,4.2,15,37,10,6,M8x1.25,8,16,M5,4.2,5
+25,25,41,26,M5,4.2,15,39,10,6,M8x1.25,8,16,M5,4.2,5
+32,32,50,32.5,M6,5,16,44,12,7,M10x1.25,10,19,G1/8,8.8,7.5
+40,40,58,38,M6,5,16,45,12,7,M10x1.25,10,19,G1/8,8.8,7.5
+50,50,70,46.5,M8,6.8,16,45,16,8,M12x1.25,12,22,G1/8,8.8,7.5
+63,63,80,56.5,M8,6.8,16,49,16,8,M12x1.25,12,22,G1/8,8.8,7.5
+80,80,96,72,M10,8.5,17,54,20,10,M16x1.5,16,28,G1/8,8.8,7.5
+100,100,116,89,M10,8.5,17,67,20,10,M16x1.5,16,28,G1/8,8.8,7.5

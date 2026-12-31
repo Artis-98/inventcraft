@@ -1,0 +1,46 @@
+# id: parallel-key-iso-773
+# name: Parallel Key
+# standard: ISO 773 / DIN 6885-1
+# category: Motion/Keys
+# source: IS 2048:1983 tables 1 and 3, https://law.resource.org/pub/in/bis/S01/is.2048.1983.pdf; the same after BS 4235-1 at https://roymech.org/Useful_Tables/Keyways/keyways.html; sections 2x2 to 16x10 and their keyways also in cadbuildr stdlib, https://github.com/cadbuildr/stdlib commit fd127fc28c21e8866e49024c73f4ee7990744545, MIT
+# typical: the small chamfer on the edges is not drawn
+# keywords: key keyway feather shaft hub DIN 6885 BS 4235
+# licence: facts of a public standard, CC0-1.0
+# choose: form, section
+# labels: form = Form, section = Cross section, L = Length, b = Width, h = Height, t1 = Depth in shaft, t2 = Depth in hub
+# free: L L_least L_most 1
+size,form,section,shaft,b,h,t1,t2,L_least,L_most,on:Round Ends,on:Square Ends
+A 2x2,A round ends,2x2,6 to 8,2,2,1.2,1,6,20,1,0
+A 3x3,A round ends,3x3,8 to 10,3,3,1.8,1.4,6,36,1,0
+A 4x4,A round ends,4x4,10 to 12,4,4,2.5,1.8,8,45,1,0
+A 5x5,A round ends,5x5,12 to 17,5,5,3,2.3,10,56,1,0
+A 6x6,A round ends,6x6,17 to 22,6,6,3.5,2.8,14,70,1,0
+A 8x7,A round ends,8x7,22 to 30,8,7,4,3.3,18,90,1,0
+A 10x8,A round ends,10x8,30 to 38,10,8,5,3.3,22,110,1,0
+A 12x8,A round ends,12x8,38 to 44,12,8,5,3.3,28,140,1,0
+A 14x9,A round ends,14x9,44 to 50,14,9,5.5,3.8,36,160,1,0
+A 16x10,A round ends,16x10,50 to 58,16,10,6,4.3,45,180,1,0
+A 18x11,A round ends,18x11,58 to 65,18,11,7,4.4,50,200,1,0
+A 20x12,A round ends,20x12,65 to 75,20,12,7.5,4.9,56,220,1,0
+A 22x14,A round ends,22x14,75 to 85,22,14,9,5.4,63,250,1,0
+A 25x14,A round ends,25x14,85 to 95,25,14,9,5.4,70,280,1,0
+A 28x16,A round ends,28x16,95 to 110,28,16,10,6.4,80,320,1,0
+A 32x18,A round ends,32x18,110 to 130,32,18,11,7.4,90,360,1,0
+A 36x20,A round ends,36x20,130 to 150,36,20,12,8.4,100,400,1,0
+B 2x2,B square ends,2x2,6 to 8,2,2,1.2,1,6,20,0,1
+B 3x3,B square ends,3x3,8 to 10,3,3,1.8,1.4,6,36,0,1
+B 4x4,B square ends,4x4,10 to 12,4,4,2.5,1.8,8,45,0,1
+B 5x5,B square ends,5x5,12 to 17,5,5,3,2.3,10,56,0,1
+B 6x6,B square ends,6x6,17 to 22,6,6,3.5,2.8,14,70,0,1
+B 8x7,B square ends,8x7,22 to 30,8,7,4,3.3,18,90,0,1
+B 10x8,B square ends,10x8,30 to 38,10,8,5,3.3,22,110,0,1
+B 12x8,B square ends,12x8,38 to 44,12,8,5,3.3,28,140,0,1
+B 14x9,B square ends,14x9,44 to 50,14,9,5.5,3.8,36,160,0,1
+B 16x10,B square ends,16x10,50 to 58,16,10,6,4.3,45,180,0,1
+B 18x11,B square ends,18x11,58 to 65,18,11,7,4.4,50,200,0,1
+B 20x12,B square ends,20x12,65 to 75,20,12,7.5,4.9,56,220,0,1
+B 22x14,B square ends,22x14,75 to 85,22,14,9,5.4,63,250,0,1
+B 25x14,B square ends,25x14,85 to 95,25,14,9,5.4,70,280,0,1
+B 28x16,B square ends,28x16,95 to 110,28,16,10,6.4,80,320,0,1
+B 32x18,B square ends,32x18,110 to 130,32,18,11,7.4,90,360,0,1
+B 36x20,B square ends,36x20,130 to 150,36,20,12,8.4,100,400,0,1

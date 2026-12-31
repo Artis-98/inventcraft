@@ -136,6 +136,36 @@ check("each has as many entries as German",
       len({n for c, n in sizes.items() if c != "pt_BR"}) == 1
       and sizes["pt_BR"] >= sizes["de"], sizes)
 
+i18n.load("ko")
+check("Korean offered, with as many", i18n.languages().get("ko")
+      == "\ud55c\uad6d\uc5b4"
+      and sum(not k.endswith(tuple(i18n._PLACES.values()))
+              for k in i18n._table) == sizes["de"])
+
+print("a first start in the computer's own language")
+for wanted, code in ((["ko-KR", "ko"], "ko"),
+                     (["ko-Kore-KR", "ko-KR", "en-US"], "ko"),
+                     (["de-AT"], "de"), (["pt-PT"], "pt_BR"),
+                     (["zh-Hans-CN", "zh-CN"], "zh_CN"),
+                     (["zh-Hant-TW", "zh-TW"], "en"),
+                     (["en-GB", "ko-KR"], "en"),
+                     (["lv-LV", "ru-RU"], "en"), ([], "en")):
+    check("%s starts in %s" % (", ".join(wanted) or "nothing known", code),
+          i18n.system_language(wanted) == code, i18n.system_language(wanted))
+
+print("Korean in the font Korean Windows is in")
+from PySide6 import QtGui                                       # noqa: E402
+if {"Malgun Gothic", "Segoe UI"} <= set(QtGui.QFontDatabase.families()):
+    i18n.letter_fonts("ko")
+    line = QtGui.QTextLayout("\ub3cc\ucd9c", QtGui.QFont("Segoe UI", 9))
+    line.beginLayout()
+    line.createLine()
+    line.endLayout()
+    used = {r.rawFont().familyName() for r in line.glyphRuns()}
+    check("not whatever Qt finds first", used == {"Malgun Gothic"}, used)
+    for family in ("Segoe UI", "Segoe UI Semibold", "Inter", "Arial"):
+        QtGui.QFont.removeSubstitutions(family)
+
 print("messages with numbers and names in them")
 i18n.load("de")
 check("the numbers go into the translation",
@@ -163,6 +193,12 @@ i18n.load("cs")
 check("Czech drops the English plural s", i18n.tr("Deleted 3 features.")
       == "Odstran\u011bno prvk\u016f: 3.", ascii(i18n.tr(
           "Deleted 3 features.")))
+
+i18n.load("ko")
+said = i18n.tr("Deleted 3 features.")
+check("Korean drops it too, and puts the number in", "3" in said
+      and said != "Deleted 3 features." and not said.endswith("s"),
+      ascii(said))
 
 print("the sketch's freedom")
 for code in i18n.languages():

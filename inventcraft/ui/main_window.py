@@ -2177,6 +2177,10 @@ class MainWindow(QtWidgets.QMainWindow):
                       "a category and words to find it by, so Place from "
                       "Library finds it by need").clicked.connect(
             lambda: self.add_to_library())
+        panel.add_big("frame_library", "Part\nFamily",
+                      "One part in many sizes: choose what varies, fill in "
+                      "a table, and place any size from your library"
+                      ).clicked.connect(lambda: self.make_part_family())
 
         panel = manage.add_panel("Versions")
         panel.add_big("versions", "Versions",
@@ -4569,6 +4573,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self.assembly_ui.place_standard(dialog.chosen)
         elif dialog.chosen_file:
             self.assembly_ui.place_library_file(dialog.chosen_file)
+        elif dialog.edit_family:
+            if self.open_path(dialog.edit_family):
+                self.make_part_family()
 
     def new_part_for_assembly(self) -> None:
         """Start a part in its own tab, to be placed in this assembly."""
@@ -7349,6 +7356,25 @@ class MainWindow(QtWidgets.QMainWindow):
                                    keywords)
         self.status_message.setText("In the library: %s" % target)
         return target
+
+    def make_part_family(self, run: bool = True):
+        """The open part as a part family: the window its table is filled
+        in, filed in a library folder of your own from there."""
+        from .families_ui import FamilyEditor
+
+        if not self.in_part or not self.document.path:
+            QtWidgets.QMessageBox.information(
+                self, "Part Family", "Save the part first.")
+            return None
+        dialog = FamilyEditor(self, self.document)
+        if run:
+            dialog.exec()
+            if dialog.filed is not None:
+                self.status_message.setStyleSheet("")
+                self.status_message.setText(
+                    "%s is in the library, %d sizes." % (
+                        dialog.filed.name, len(dialog.filed.rows)))
+        return dialog
 
     def new_punch(self):
         from ..core.punches import PunchFeature
@@ -12683,16 +12709,16 @@ class MainWindow(QtWidgets.QMainWindow):
     # -- files dropped from the Explorer
 
     def _files_to_place(self, mime) -> List[str]:
-        """The parts and assemblies among the files being dragged, where
-        an assembly is open to take them, and in sight: behind Home it is
-        still the one open."""
+        """The parts, assemblies, STEP and IGES files and ZIPs among the
+        files being dragged, where an assembly is open to take them, and in
+        sight: behind Home it is still the one open."""
+        from ..core import dropped
         if not mime.hasUrls() or self.in_part or self.on_start_page \
                 or self.assembly_ui.document is None:
             return []
         return [path for path in (u.toLocalFile() for u in mime.urls()
                                   if u.isLocalFile())
-                if fileformat.type_for_path(path) in (
-                    fileformat.PART, fileformat.ASSEMBLY)]
+                if dropped.taken(path)]
 
     def _copies_at(self, event):
         """Components on their way out of this window's assembly tree, and
@@ -12743,7 +12769,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.activateWindow()
         # once the Explorer has its answer: it waits for this to return
         QtCore.QTimer.singleShot(
-            0, lambda: self.assembly_ui.place_files(paths, at=spot))
+            0, lambda: self.assembly_ui.drop_files(paths, at=spot))
 
     def nativeEvent(self, event_type, message):
         if self._custom_frame:

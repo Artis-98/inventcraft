@@ -61,6 +61,7 @@ def pieces(document: Any, library=None) -> Tuple[List[Piece], List[str]]:
     if library is None:
         from .parts import PartLibrary
         library = PartLibrary()
+    from .asm_to_part import _children
     out: List[Piece] = []
     skipped: List[str] = []
     for row in bom.rows_for(document, getattr(document, "base_dir", ""),
@@ -78,8 +79,12 @@ def pieces(document: Any, library=None) -> Tuple[List[Piece], List[str]]:
             skipped.append("%s, cannot be read" % name)
             continue
         look = library.appearance(row.path)
-        out.append(Piece(name, [(name, shape, getattr(look, "colour", "")
-                                 or None)], row.quantity))
+        solids = library.body_looks(row.path)
+        shapes = [(name, shape, getattr(look, "colour", "") or None)]
+        if solids is not None and solids.fit(shape):
+            shapes = [(called, one, own.colour) for called, one, own in zip(
+                solids.names, _children(shape), solids)]
+        out.append(Piece(name, shapes, row.quantity))
     return out, skipped
 
 

@@ -178,10 +178,17 @@ def _check(node: ast.AST) -> None:
 
 def referenced_names(expression: str) -> List[str]:
     """Parameter names an expression depends on (functions/constants excluded)."""
+    return list(_names_in(str(expression)))
+
+
+@lru_cache(maxsize=16384)
+def _names_in(text: str) -> Tuple[str, ...]:
+    """Asked of every value of every feature on every rebuild, and settled
+    by the text alone, so it is worked out once for each text."""
     try:
-        tree = ast.parse(_strip_units(str(expression)), mode="eval")
+        tree = ast.parse(_strip_units(text), mode="eval")
     except SyntaxError:
-        return []
+        return ()
     out: List[str] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Name):
@@ -189,7 +196,7 @@ def referenced_names(expression: str) -> List[str]:
                 continue
             if node.id not in out:
                 out.append(node.id)
-    return out
+    return tuple(out)
 
 
 @lru_cache(maxsize=8192)

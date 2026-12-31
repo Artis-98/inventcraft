@@ -42,7 +42,7 @@ import os
 import re
 from typing import Dict, List, Optional, Pattern, Set, Tuple
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 ENGLISH = "en"
 _FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -58,6 +58,12 @@ _filled: Dict[str, Optional[str]] = {}
 _misses: Optional[Set[str]] = None
 _filter = None
 _qt_translator = None
+
+# The font for letters the window's own has not got.  Left to itself Qt
+# drew Korean on Windows in Arial Unicode MS, not in the font every Korean
+# window is in.  One that is not installed changes nothing.
+_LETTERS = {"ko": ("Malgun Gothic", "Apple SD Gothic Neo",
+                   "Noto Sans CJK KR", "Noto Sans KR")}
 
 # the end of a menu entry or a label that is not part of the words
 _TAIL = re.compile(r"(\s*(?:\.\.\.|…|:)?\s*)$")
@@ -142,6 +148,29 @@ def languages() -> Dict[str, str]:
             except (OSError, ValueError):
                 pass
     return found
+
+
+def system_language(wanted: Optional[List[str]] = None) -> str:
+    """The table for the language the computer itself is in, English when
+    there is none: what a first start begins with.  Only the language that
+    comes first counts, so a second choice such as Russian on a Latvian
+    computer does not take the window over."""
+    if wanted is None:
+        wanted = list(QtCore.QLocale.system().uiLanguages())
+    names = [str(n).replace("-", "_").split("_") for n in wanted if n]
+    if not names:
+        return ENGLISH
+    there = languages()
+    first = names[0][0].lower()
+    # ours is simplified; the traditional script is not read the same
+    if first == "zh" and any(
+            part in ("Hant", "TW", "HK", "MO")
+            for name in names if name[0].lower() == first for part in name):
+        return ENGLISH
+    if first in there:
+        return first
+    # Brazil's for all Portuguese: the one table there is
+    return next((c for c in there if c.split("_")[0] == first), ENGLISH)
 
 
 def current() -> str:
@@ -465,6 +494,16 @@ def _labels() -> None:
     label.setText = set_text
 
 
+def letter_fonts(code: str) -> None:
+    """Have the window's fonts take the language's letters from the font
+    they are at home in."""
+    there = set(QtGui.QFontDatabase.families())
+    found = [f for f in _LETTERS.get(code, ()) if f in there]
+    if found:
+        for family in ("Segoe UI", "Segoe UI Semibold", "Inter", "Arial"):
+            QtGui.QFont.insertSubstitutions(family, found)
+
+
 def install(app: Optional[QtWidgets.QApplication] = None,
             code: Optional[str] = None) -> None:
     """Start translating, in the language asked for, the preference's, or
@@ -491,6 +530,7 @@ def install(app: Optional[QtWidgets.QApplication] = None,
         return
     _labels()
     _file_dialogs()
+    letter_fonts(_code)
     if _code != ENGLISH:
         _qt_translator = QtCore.QTranslator(app)
         where = QtCore.QLibraryInfo.path(

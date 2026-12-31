@@ -3,6 +3,6 @@
 A feature-based, history-driven modeller built on the OpenCASCADE kernel.
 """
 
-__version__ = "0.6.9"
+__version__ = "0.7.0"
 APP_NAME = "InventCraft"
 ORG_NAME = "IITEG"

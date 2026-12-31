@@ -190,6 +190,39 @@ def part_in_state(path: str, state: str):
     return part
 
 
+class BodyLooks(list):
+    """The looks of a part whose solids do not all look alike, one for each
+    in the order of its body's pieces: a list, as a sub-assembly's looks
+    are, so whoever draws those draws these.  ``whole`` is the part's own
+    look, for when the body at hand has other pieces than these; ``names``
+    what the solids are called."""
+
+    def __init__(self, looks, names, whole) -> None:
+        super().__init__(looks)
+        self.names = list(names)
+        self.whole = whole
+
+    def fit(self, shape) -> bool:
+        return shape is not None and shape.NbChildren() == len(self) > 1
+
+
+def _looks_in(document) -> Tuple[Any, Optional[BodyLooks]]:
+    """(the look of a part, its solids' own where they differ)."""
+    whole = document.material_appearance
+    if not (getattr(document, "body_colours", None)
+            or getattr(document, "body_appearances", None)):
+        return whole, None
+    bodies = [b.name for b in document.bodies if b.valid]
+    # what the slicer reads in a solid is not in the part's body
+    bodies = [n for n in bodies if not document.is_print_area(n)] or bodies
+    looks = [document.look_of(n) for n in bodies]
+    if not looks:
+        return whole, None
+    if all(look == looks[0] for look in looks):
+        return looks[0], None
+    return whole, BodyLooks(looks, bodies, whole)
+
+
 class PartLibrary:
     """Referenced bodies, keyed by path and modification time.
 
@@ -248,22 +281,31 @@ class PartLibrary:
         """
         from . import fileformat, materials
 
+        return self._both_looks(path)[0]
+
+    def body_looks(self, path: str) -> Optional[BodyLooks]:
+        """The looks of a part's solids where they differ, or None: a part
+        in one look is asked for it with appearance()."""
+        return self._both_looks(path)[1]
+
+    def _both_looks(self, path: str) -> Tuple[Any, Optional[BodyLooks]]:
+        from . import fileformat, materials
+
         # open in a tab, it looks as it does there, saved or not
-        look = getattr(self.live(path) if self.live is not None else None,
-                       "material_appearance", None)
-        if look is not None:
-            return look
+        shown = self.live(path) if self.live is not None else None
+        if getattr(shown, "material_appearance", None) is not None:
+            return _looks_in(shown)
         key = self._key(path)
         try:
             stamp = (stamp_of(path), materials.library().version)
         except OSError:
-            return materials.library().appearance("Default")
+            return materials.library().appearance("Default"), None
 
         hit = self._looks.get(key)
         if hit is not None and hit[0] == stamp:
             return hit[1]
 
-        look = materials.library().appearance("Default")
+        look, solids = materials.library().appearance("Default"), None
         try:
             geometry = fileformat.read(path).geometry
             named = str(geometry.get("appearance") or "")
@@ -271,10 +313,16 @@ class PartLibrary:
             look = lib.carried(named or lib.material(str(
                 geometry.get("material") or "Generic")).appearance,
                 geometry.get("looks"))
+            if geometry.get("body_colours") or \
+                    geometry.get("body_appearances"):
+                # which piece of the body is which solid, only the part
+                # built knows; its file mostly holds that ready made
+                from .document import Document
+                look, solids = _looks_in(Document.load(path))
         except Exception:
             pass
-        self._looks[key] = (stamp, look)
-        return look
+        self._looks[key] = (stamp, (look, solids))
+        return look, solids
 
     def decals(self, path: str, depth: int = 0) -> list:
         """The pictures this file shows, as (face, picture) pairs where
@@ -401,7 +449,8 @@ class PartLibrary:
             elif self._key(member) in self._members:
                 out.append(self.looks(member, depth + 1) or None)
             else:
-                out.append(self.appearance(member))
+                look, solids = self._both_looks(member)
+                out.append(solids or look)
         return out
 
     def called(self, path: str, depth: int = 0):

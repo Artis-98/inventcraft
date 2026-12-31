@@ -29,7 +29,7 @@ from ..core import units as ucore
 from ..core.document import Document
 from ..core.features import (
     CUT, FEATURE_TYPES, INTERSECT, JOIN, NEW_BODY, SURFACE, BuildContext,
-    Feature,
+    PRIMITIVE_SIZES, Feature,
     SketchFeature, collect_regions, plane_from_face)
 from ..core.naming import RefSet, ShapeRef
 from ..core.params import evaluate, referenced_names
@@ -99,7 +99,9 @@ class Build:
         self.notes: List[str] = []
         # something the build did that is probably not what was meant
         self.warnings: List[str] = []
-        self.literals: List[Tuple[float, str]] = []
+        # (the number, its unit, which op it was written in)
+        self.literals: List[Tuple[float, str, int]] = []
+        self.op_index = 0
         # how each reference a pick used was resolved (refs: via)
         self.vias: List[Dict[str, Any]] = []
         # code features this build could not run: their source is not
@@ -159,7 +161,7 @@ class Build:
         plain = ucore._plain(t)
         if plain is not None:
             if unit != "count":
-                self.literals.append((plain, unit))
+                self.literals.append((plain, unit, self.op_index))
             return t
         if unit == "length" and getattr(self.doc, "units", "mm") != "mm":
             return mm_explicit(t)
@@ -276,9 +278,8 @@ class Build:
         self.doc.rebuild()
         ctx = BuildContext(self.doc.params.scope())
         ctx.sketches = dict(self.doc.all_sketches())
-        found = [r for r in collect_regions(ctx)
-                 if r["sketch_id"] == sketch_id]
-        return sorted(found, key=lambda r: -r["area"])
+        return sorted(collect_regions(ctx, {sketch_id}),
+                      key=lambda r: -r["area"])
 
     def profiles(self, value: Any, sketch_id: int) -> List[List[float]]:
         items: List[Tuple[int, Tuple[float, float]]] = []
@@ -467,6 +468,7 @@ class Build:
     # ops ---------------------------------------------------------------
 
     def run(self, spec: Dict[str, Any], index: int) -> None:
+        self.op_index = index
         # "why": the intent, kept on the feature the op makes (or edits)
         why = spec.get("why")
         if why is not None:
@@ -932,6 +934,11 @@ class Build:
             # is; 10 off is for one pulled off a plane
             data["offset"] = "0"
         data = self.fields(type_name, spec, data)
+        if type_name == "primitive":
+            if not spec.get("name"):
+                data["name"] = str(data["kind"]).title()
+            if "param_names" not in spec:       # one read_ir gave is as it is
+                self._primitive_sizes(spec, data)
         if type_name == "pattern" and spec.get("angle") is not None \
                 and "full_circle" not in spec:
             data["full_circle"] = False         # an angle asked for is used
@@ -968,6 +975,29 @@ class Build:
                 self.sketch_names[feature.id] = pending
                 del feature._names
         self._record(spec, feature)
+
+    def _primitive_sizes(self, spec, data, new=True) -> None:
+        """A size the kind has no use for was meant as something: said, and
+        refused where one it does need was left to its default."""
+        kind = str(data["kind"])
+        sizes = PRIMITIVE_SIZES.get(kind)
+        if sizes is None:
+            raise BridgeError("BAD_VALUE", "no primitive %r" % kind,
+                              ["kind: %s" % ", ".join(PRIMITIVE_SIZES)])
+        idle = [k for k in "abc" if k in spec and k not in sizes
+                and self.number(spec[k], k)]
+        if not idle:
+            return
+        takes = "a %s takes %s" % (kind, ", ".join(
+            "%s (%s)" % kv for kv in sizes.items()))
+        lacking = [k for k in sizes if k not in spec] if new else []
+        if lacking:
+            raise BridgeError(
+                "BAD_OP", "%s has no size %s, and %s is not given: %s"
+                % (kind, ", ".join(idle), ", ".join(lacking), takes),
+                ["Give %s." % ", ".join("%s, the %s" % (k, sizes[k])
+                                       for k in lacking)])
+        self.warnings.append("%s is not used: %s" % (", ".join(idle), takes))
 
     def _own_name(self, feature) -> None:
         """A feature given the name its own sketch was given a moment ago
@@ -1691,6 +1721,8 @@ class Build:
         data = f.to_dict()
         before = f.to_dict()
         data = self.fields(f.type_name, changes, data)
+        if f.type_name == "primitive":
+            self._primitive_sizes(changes, data, new=False)
         if f.type_name == "extrude" and not f.thin and f.fit in ("0", ""):
             # Turning a plain pad into a wall or fit creates a new profile.
             data.setdefault("thin_version", ir.defaults("extrude")["thin_version"])
@@ -1841,13 +1873,16 @@ class Build:
     # lint ----------------------------------------------------------------
 
     def lint(self, threshold: int = 3) -> List[str]:
-        """Numbers written out again and again, which want a name."""
+        """Numbers written out again and again, which want a name. Again
+        in one op only, a cube's three sides, is that op and no pattern."""
         counts: Dict[Tuple[float, str], int] = {}
-        for value, unit in self.literals:
+        where: Dict[Tuple[float, str], set] = {}
+        for value, unit, op in self.literals:
             if abs(value) < 1e-12 or abs(abs(value) - 1) < 1e-12:
                 continue
             key = (round(abs(value), 6), unit)
             counts[key] = counts.get(key, 0) + 1
+            where.setdefault(key, set()).add(op)
         values = {}
         for name in self.doc.params.names():
             try:
@@ -1856,7 +1891,7 @@ class Build:
                 pass
         out = []
         for (value, unit), n in sorted(counts.items(), key=lambda kv: -kv[1]):
-            if n < threshold:
+            if n < threshold or len(where[(value, unit)]) < 2:
                 continue
             u = "deg" if unit == "angle" else "mm"
             same = values.get(value)

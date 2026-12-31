@@ -1,0 +1,17 @@
+# id: iso-15552-rear-clevis
+# name: Cylinder Rear Clevis
+# standard: ISO 15552
+# category: Pneumatics/Cylinder Mountings
+# source: MitCad, https://github.com/mitcad/Mitcad commit 7016b9d, tools/libraries/pneumatic-cylinders, MIT, and nowhere else: it says it compared the tables of several makers, the standard's own is not public. Check it against the one you buy
+# licence: MIT
+# keywords: swivel mounting pin pneumatic MP2
+# choose: bore
+# labels: bore = Bore, pin = Pin diameter, gap = Gap, reach = Pin height, width = Width
+size,bore,square,spacing,screw_hole,pilot,thickness,pin,gap,reach,width
+32,32,45,32.5,6.6,30,10,10,26,22,45
+40,40,54,38,6.6,35,10,12,28,25,52
+50,50,64,46.5,9,40,12,12,32,27,60
+63,63,75,56.5,9,45,12,16,40,32,70
+80,80,93,72,11,45,16,16,50,36,90
+100,100,110,89,11,55,16,20,60,41,110
+125,125,134,110,13.5,60,20,25,70,50,130

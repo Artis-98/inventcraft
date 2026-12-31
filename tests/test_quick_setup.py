@@ -174,6 +174,22 @@ key(v, QEvent.KeyPress, Qt.Key_F2)
 key(v, QEvent.KeyRelease, Qt.Key_F2)
 check("a tool from the bar is not left stuck", v.nav_mode is None)
 
+print("its words in every language")
+from inventcraft.ui import i18n                                 # noqa: E402
+said = ("Buttons like", "Orbit with", "Pan with", "Pan with the left button",
+        "Left button", "Right button", "Wheel button",
+        "Wheel button with Shift", "Wheel button with Ctrl",
+        "Slate Blue, following the system")
+for code in i18n.languages():
+    if code != "en":
+        i18n.load(code)
+        left = [t for t in said if i18n.tr(t) == t]
+        check(code, not left, left)
+level = win.start_page.level
+check("the start page's tools can be put in another language",
+      all(level.itemData(i) for i in range(level.count())))
+i18n.load("en")
+
 print()
 print("all passed" if not FAILS else "%d FAILED: %s" % (len(FAILS), FAILS))
 sys.stdout.flush()

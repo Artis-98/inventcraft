@@ -463,6 +463,7 @@ _JSON = {
 @lru_cache(maxsize=None)
 def schema(type_name: str) -> Dict[str, Any]:
     """The JSON schema of one op."""
+    from ..core.features import PRIMITIVE_SIZES
     if type_name not in FEATURE_TYPES:
         raise KeyError(type_name)
     cls = FEATURE_TYPES[type_name]
@@ -497,6 +498,12 @@ def schema(type_name: str) -> Dict[str, Any]:
         if name in NOTES:
             p["description"] = (p.get("description", "") + "; "
                                 + NOTES[name]).lstrip("; ")
+        if type_name == "primitive" and name in "abc":
+            p["description"] += "; " + ", ".join(
+                "%s: %s" % (k, s.get(name, "not used"))
+                for k, s in PRIMITIVE_SIZES.items())
+        elif type_name == "primitive" and name == "kind":
+            p["enum"] = list(PRIMITIVE_SIZES)
         if name in dflt and kind not in ("sketch",):
             p["default"] = dflt[name]
         props[name] = p

@@ -58,7 +58,7 @@ user's app open, get_selection() gives what they have picked, as references.
 
 Guides are resources: ic://guide/workflow first, ic://guide the list
 (sketches, references, units, requirements, scripts, sheet-metal, frames,
-skeleton, assemblies, drawings, model-states, branches, explore, import,
+skeleton, assemblies, drawings, model-states, part-families, branches, explore, import,
 safety, errors). Prompts (design-part, ...) walk whole jobs. Assemblies: place_component(),
 constrain(), assembly_check(), bom(). Variants: model_states(), branch(),
 evaluate(), optimise(). Does it hold: simulate(). STEP to a tree: recognize(), parametrize().
@@ -1110,8 +1110,8 @@ Code feature: {"op":"code","name":"Posts","operation":"join","source":
     the saved file.
 Every expression field takes "comments":{"distance":"why it is this"}.
 
-The result warns ("lint") when one number keeps appearing: make it a
-parameter so a person can change the model in one place.
+The result warns ("lint") when one number keeps appearing in several ops:
+make it a parameter so a person can change the model in one place.
 
 Example, a 120 x 80 x 10 plate with a 20 mm hole and rounded corners:
 [{"op":"parameter","name":"w","value":120},
@@ -1124,6 +1124,9 @@ Example, a 120 x 80 x 10 plate with a 20 mm hole and rounded corners:
 """
 
 
+MANY = 12           # a list longer than this is cut in a compact answer
+
+
 def _compact(result: Dict[str, Any]) -> Dict[str, Any]:
     keep = ("summary", "ok", "doc", "revision", "created", "changed",
             "removed", "notes", "lint", "error", "delta", "would_create",
@@ -1131,6 +1134,14 @@ def _compact(result: Dict[str, Any]) -> Dict[str, Any]:
             "refs", "waiting_for_trust", "output", "result", "repeated",
             "warnings")
     out = {k: result[k] for k in keep if result.get(k) not in (None, [], {})}
+    for key in ("created", "would_create"):
+        # a long list is what was asked for, said back: the first few, and
+        # how many; the ids of the rest are in model_tree or detail=true
+        if len(out.get(key) or []) > MANY:
+            out[key + "_count"] = len(out[key])
+            out[key] = out[key][:MANY]
+            out["more"] = ("%s lists the first %d; detail=true, or "
+                           "model_tree, has all" % (key, MANY))
     after = result.get("after") or {}
     if after.get("bbox"):
         out["bbox"] = after["bbox"]
@@ -2345,9 +2356,17 @@ def assembly_tool(action: str, doc: str = "", dry_run: bool = False,
       set limits. Sizes best first with why each fits, your own promoted
       parts too; place=N places the Nth in this assembly (motors, pulleys
       and boards come with ports, for fit and connect).
+    library {families: true} lists the part families (one part, a table of
+      its sizes; the user's own too). {family, choose? {column: value},
+      offset?, limit?} its columns, free values and sizes. {family, size,
+      values? {stroke: 100}, place: true} places one; {component, size?,
+      values?} changes the size of a placed library part, constraints kept.
     Vectors are [x, y, z] or "+X", "-Z"..."""
     if action == "library":
         held = dict(args or {})
+        if {"families", "family", "component"} & set(held):
+            held.pop("families", None)
+            return _call("library_family", doc=doc or None, **held)
         return _call("library_search", text=str(held.get("text", "")),
                      limit=int(held.get("limit", 20)),
                      place=int(held.get("place", 0)), doc=doc or None)
@@ -2615,7 +2634,12 @@ async def cam_sheet(ctx: Context, action: str, path: str,
     thickness?, margin?, process?, lead_length?, material?}; add_part
     {file (absolute .icpart), count?, label?} laid out with the rest;
     remove_part {part}; move {part, position [x, y], rotation?, mirror?};
-    arrange (every part laid out again); dxf {out} the cut paths; gcode
+    arrange (every part laid out again, by its box); nest {mode? (shape: by
+    outline, or straight: cuts from edge to edge), turns? (none, 180, 90,
+    45, 15), gap?, seconds? (15), count? (sheets of the sheet's own size),
+    sizes? ([[width, height, count or ""]]), keep_manual?} laid out close
+    together, small parts in the hollows of big ones, on as few sheets as
+    will do: use it when arrange says parts hang over the edge; dxf {out} the cut paths; gcode
     {out} G-code for the sheet's process. A file that is there is only
     replaced with overwrite=true."""
     targets = [path] + [str((args or {}).get("out"))
@@ -2638,11 +2662,14 @@ def library(action: str, doc: str = "", folder: str = "",
             category: str = "My Parts", keywords: str = "",
             description: str = "", name: str = "", sketch: str = "",
             shape: str = "", a: float = 0.0, b: float = 0.0,
-            c: float = 0.0) -> Any:
+            c: float = 0.0, table: str = "") -> Any:
     """Your own libraries, as the app's Add to Library and Punch Library.
     add_part: the saved part (doc) filed in a library folder (folder, or
     the first in Application Options) under category, with keywords and
-    description to find it by. punches: every punch, the shipped ones and
+    description to find it by. add_family: the saved part (doc) as a part
+    family: table is its sizes, CSV text or a CSV file, a row each, every
+    one built once before it is filed (ic://guide/part-families
+    has the format). punches: every punch, the shipped ones and
     your own, and where yours are kept. add_punch: name, and shape
     (round, square, rect, obround, keyhole ...) with a, b, c, or sketch:
     a sketch of doc whose closed outline becomes the punch. remove_punch:
@@ -2650,7 +2677,7 @@ def library(action: str, doc: str = "", folder: str = "",
     return _call("library", action=action, doc=doc or None, folder=folder,
                  category=category, keywords=keywords,
                  description=description, name=name, sketch=sketch,
-                 shape=shape, a=a, b=b, c=c)
+                 shape=shape, a=a, b=b, c=c, table=table)
 
 
 @server.tool(annotations=READ)

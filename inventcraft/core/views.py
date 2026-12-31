@@ -35,6 +35,16 @@ TURNED_LOOSE = (drawing.LINEAR, drawing.ALIGNED, drawing.ANGULAR,
                 drawing.CENTRE_MARK, drawing.CENTRELINE)
 
 
+def _pieces_of(shape) -> List[TopoDS_Shape]:
+    """What a compound holds, one for each, compounds in it left closed."""
+    from OCP.TopoDS import TopoDS_Iterator
+    out, children = [], TopoDS_Iterator(shape)
+    while children.More():
+        out.append(children.Value())
+        children.Next()
+    return out
+
+
 def _shade_tones(colour: str):
     try:
         rgb = tuple(int(colour[i:i+2], 16) for i in (1, 3, 5))
@@ -2136,9 +2146,17 @@ class Generator:
     def _fill_colours(self, shape, document, path, view):
         """Read colours from the same occurrences used by an exploded view."""
         from . import explode
+
+        def toned(body, ref):
+            """A part's tones: one, or one for each of its solids."""
+            solids = self.library.body_looks(ref)
+            if solids is not None and solids.fit(body):
+                return [(piece, _shade_tones(look.colour)) for piece, look
+                        in zip(_pieces_of(body), solids)]
+            return [(body, _shade_tones(self.library.appearance(ref).colour))]
+
         if getattr(document, "occurrences", None) is None:
-            colour = self.library.appearance(path).colour
-            return [(shape, _shade_tones(colour))]
+            return toned(shape, path)
         if not any(o.shape is not None for o in document.occurrences):
             document.library = self.library
             document.rebuild()
@@ -2149,8 +2167,7 @@ class Generator:
             body = placed.get(occurrence.id)
             ref = document.component_path(occurrence)
             if body is not None and ref:
-                colour = self.library.appearance(ref).colour
-                groups.append((body, _shade_tones(colour)))
+                groups += toned(body, ref)
         return groups
 
     def _add_fills(self, doc: DrawingDocument, sheet: Sheet, view: View,
