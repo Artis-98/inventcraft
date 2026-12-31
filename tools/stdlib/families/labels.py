@@ -56,6 +56,15 @@ LABELS = {
                         "p = Pitch, d1 = Roller diameter, b1 = Inner width",
     "trapezoidal-screw-iso-2904": "d = Diameter, pitch = Pitch, L = Length, "
                                   "core = Core diameter",
+    # pneumatics round the cylinders, fittings and handles
+    "iso-5599-1-valve": "valve_size = Valve size, solenoids = Solenoids, "
+                        "W = Width, height = Height",
+    "iso-5599-1-sub-base": "valve_size = Valve size, "
+                           "port_thread = Port thread, base_width = Width",
+    "iso-15407-1-valve": "valve_size = Valve size, solenoids = Solenoids, "
+                         "W = Width, height = Height",
+    "iso-15407-1-sub-base": "valve_size = Valve size, "
+                            "port_thread = Port thread, base_width = Width",
 }
 
 
