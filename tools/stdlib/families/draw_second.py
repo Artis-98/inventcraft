@@ -176,6 +176,9 @@ class Backbone:
         from PySide6 import QtWidgets
         from inventcraft.ui import families_ui
         app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        # a fresh file: saving over one keeps the old beside it
+        if os.path.exists(stem + ".icpart"):
+            os.remove(stem + ".icpart")
         self.doc.save(stem + ".icpart",
                       thumbnail=families_ui.thumbnail(self.doc))
         del app
