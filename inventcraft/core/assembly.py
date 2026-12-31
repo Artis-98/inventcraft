@@ -745,7 +745,9 @@ class AssemblyDocument:
     def title(self) -> str:
         if self.path:
             return os.path.splitext(os.path.basename(self.path))[0]
-        return "Assembly%d" % getattr(self, "untitled", 1)
+        # what whoever made it called it, until it has a file
+        return getattr(self, "called", "") or "Assembly%d" % getattr(
+            self, "untitled", 1)
 
     @property
     def base_dir(self) -> str:

@@ -1229,8 +1229,7 @@ class AgentBridge(QtCore.QObject):
             from ..core.document import Document
             document = Document()
         document.units = ucore.known(units)
-        if name:
-            document.properties["Title"] = name
+        ops.call_it(document, name)
         if str(up).upper() == "Y":
             from ..core.project import view_for_up
             document.view = view_for_up("Y")
@@ -1239,7 +1238,8 @@ class AgentBridge(QtCore.QObject):
         self.workspace.sync()
         entry = self.workspace.entries[self.workspace.active]
         return {"doc": entry.handle, "revision": entry.revision,
-                "units": ops._units(entry), "up": str(up).upper()}
+                "units": ops._units(entry), "up": str(up).upper(),
+                **({"name": document.title} if name else {})}
 
     def _op_drawing_create(self, source: Any = "", size: str = "A3",
                            orientation: str = "landscape",

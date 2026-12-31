@@ -18,6 +18,7 @@ import base64
 import dataclasses
 import json
 import os
+import re
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from OCP.TopoDS import TopoDS_Iterator
@@ -184,8 +185,7 @@ def new_document(ws: Workspace, type: str = "part", units: str = "mm",
     else:
         doc = Document()
     doc.units = ucore.known(units)
-    if name:
-        doc.properties["Title"] = name
+    call_it(doc, name)
     if str(up).upper() not in ("Z", "Y"):
         raise BridgeError("BAD_VALUE", "up is \"Z\" or \"Y\", not %r" % up)
     if str(up).upper() == "Y":
@@ -193,7 +193,18 @@ def new_document(ws: Workspace, type: str = "part", units: str = "mm",
         doc.view = view_for_up("Y")
     entry = ws.add(doc, type)
     return {"doc": entry.handle, "revision": entry.revision,
-            "units": _units(entry), "up": str(up).upper()}
+            "units": _units(entry), "up": str(up).upper(),
+            **({"name": doc.title} if name else {})}
+
+
+def call_it(doc: Any, name: str) -> None:
+    """The name a new document is given: its title, and what it is shown
+    as until it is saved, without what a file name cannot have."""
+    name = str(name or "").strip()
+    if name:
+        doc.properties["Title"] = name
+        doc.called = " ".join(re.sub(
+            r'[\\/:*?"<>|\x00-\x1f]+', " ", name).split()).strip(" .")
 
 
 def _part_warnings(entry: Entry) -> List[str]:
