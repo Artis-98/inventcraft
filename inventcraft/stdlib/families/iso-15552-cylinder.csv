@@ -1,0 +1,18 @@
+# id: iso-15552-cylinder
+# name: Pneumatic Cylinder
+# standard: ISO 15552
+# category: Pneumatics/Cylinders
+# source: ISO 15552:2018 Table 2, as its public preview prints it, https://cdn.standards.iteh.ai/samples/66921/dfef77e8d3c54609b1532f15ac6a75cb/ISO-15552-2018.pdf; found the same in MitCad, https://github.com/mitcad/Mitcad commit 7016b9d, tools/libraries/pneumatic-cylinders, MIT, which the rod diameter and the ports' core holes are from. square is the largest the standard allows, a maker's may be smaller
+# licence: MIT
+# keywords: pneumatic air cylinder actuator piston profile tie rod ISO 6431 VDMA 24562
+# choose: bore
+# free: stroke 5 1250 1
+# free: extension 0 1250
+size,bore,square,spacing,mount_thread,tap,tap_depth,length,rod,rod_out,pilot,pilot_front,pilot_rear,nose_out,rod_thread,thread,thread_length,port_thread,port,port_in
+32,32,50,32.5,M6,5,16,94,12,26,30,4,4,20,M10x1.25,10,22,G1/8,8.8,13
+40,40,58,38,M6,5,16,105,16,30,35,4,4,22,M12x1.25,12,24,G1/4,11.4,14
+50,50,70,46.5,M8,6.8,16,106,20,37,40,4,4,29,M16x1.5,16,32,G1/4,11.4,14
+63,63,85,56.5,M8,6.8,16,121,20,37,45,4,4,29,M16x1.5,16,32,G3/8,15,16
+80,80,105,72,M10,8.5,17,128,25,46,45,4,4,35,M20x1.5,20,40,G3/8,15,16
+100,100,130,89,M10,8.5,17,138,25,51,55,4,4,38,M20x1.5,20,40,G1/2,18.6,18
+125,125,157,110,M12,10.2,20,160,32,65,60,6,6,50,M27x2,27,54,G1/2,18.6,18

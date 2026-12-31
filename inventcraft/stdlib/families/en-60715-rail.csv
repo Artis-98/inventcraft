@@ -1,0 +1,15 @@
+# id: en-60715-rail
+# name: DIN Rail
+# standard: EN 60715
+# category: Electrical/DIN Rails
+# source: 35 wide, 7.5 high, 27 over the hat, 1 thick and the slots 15x6.2 every 25: build123d, https://github.com/build123d/build123d commit a57e0e9, examples/din_rail.py, Apache-2.0; the slots 15x5.2 every 25 and the 1.5 thick rail 15 high: cadbuildr fabrication, https://github.com/cadbuildr/fabrication commit f1886c9, cadbuildr/fabrication/sheetmetal/mounts.py, MIT. Width and thickness of the edge as Figure 2 of IEC 60715:2017 has them, in its public preview; the profiles as https://de.wikipedia.org/wiki/Tragschiene lists them
+# licence: Apache-2.0
+# keywords: top hat rail TH35 TS35 IEC 60715 terminal cabinet mounting
+# choose: profile, slots
+# free: length 20 2000
+size,profile,slots,width,height,hat,wall,slot_width,slot_length,pitch,on:Slot,on:Slots
+TH 35-7.5,TH 35-7.5,none,35,7.5,27,1,5.2,15,25,0,0
+TH 35-7.5 slots 15x5.2,TH 35-7.5,15x5.2,35,7.5,27,1,5.2,15,25,1,1
+TH 35-7.5 slots 15x6.2,TH 35-7.5,15x6.2,35,7.5,27,1,6.2,15,25,1,1
+TH 35-15,TH 35-15,none,35,15,27,1.5,5.2,15,25,0,0
+TH 35-15 slots 15x5.2,TH 35-15,15x5.2,35,15,27,1.5,5.2,15,25,1,1

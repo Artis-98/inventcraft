@@ -1514,6 +1514,9 @@ class AssemblyController(QtCore.QObject):
             if path and fileformat.is_assembly(path):
                 # a sub-assembly: each of its parts in its own colour
                 item["looks"] = doc.library.looks(path)
+            elif look is not None:
+                # a part whose solids have colours of their own
+                item["looks"] = doc.library.body_looks(path)
             own = apart.get(occurrence.id)
             if own is not None:
                 item["appearance"] = None

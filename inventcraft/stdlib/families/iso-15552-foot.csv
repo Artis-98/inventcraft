@@ -1,0 +1,16 @@
+# id: iso-15552-foot
+# name: Cylinder Foot
+# standard: ISO 15552
+# category: Pneumatics/Cylinder Mountings
+# source: MitCad, https://github.com/mitcad/Mitcad commit 7016b9d, tools/libraries/pneumatic-cylinders, MIT, and nowhere else: it says it compared the tables of several makers, the standard's own is not public. Check it against the one you buy
+# licence: MIT
+# keywords: angle bracket mounting pneumatic MS1
+# choose: bore
+size,bore,square,spacing,screw_hole,pilot,axis_height,thickness,foot_spacing,foot_offset,foot_hole
+32,32,45,32.5,6.6,30,32,4,32,24,7
+40,40,54,38,6.6,35,36,4,36,28,9
+50,50,64,46.5,9,40,45,5,45,32,9
+63,63,75,56.5,9,45,50,5,50,32,9
+80,80,93,72,11,45,63,6,63,41,12
+100,100,110,89,11,55,71,6,75,41,14
+125,125,134,110,13.5,60,90,8,90,45,16
