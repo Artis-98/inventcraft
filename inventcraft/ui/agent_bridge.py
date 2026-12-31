@@ -83,11 +83,13 @@ MUTATING = {"build", "edit_feature", "part_assist", "properties", "requirements"
             "sheet_tool", "frame_tool", "sheet_rules", "frame_insert", "frame_treat",
             "derive_part",
             "skeleton_set", "optimise", "parametrize", "studio",
-            "recognize_threads"}
+            "recognize_threads", "assembly_tool", "assemble",
+            "create_component", "explode", "simulate", "drawing_image",
+            "library_family", "library_search"}
 DRAWING_EDITS = {"drawing_base_view", "drawing_projected_view",
                  "drawing_section_view", "drawing_detail_view",
                  "drawing_dimension", "drawing_note", "drawing_parts_list",
-                 "drawing_tool"}
+                 "drawing_tool", "drawing_image"}
 
 MAX_CONNECTIONS = 4
 AUTH_SECONDS = 10
@@ -131,8 +133,20 @@ def _will_change(method: str, p: Dict[str, Any]) -> bool:
     if method in ("place_component", "constrain") or method in DRAWING_EDITS:
         return not p.get("dry_run")
     if method in ("frame_insert", "frame_treat", "derive_part",
-                  "skeleton_set"):
+                  "skeleton_set", "assemble", "create_component", "explode"):
         return not p.get("dry_run")
+    if method == "assembly_tool":
+        from ..bridge.assembly5_ops import READ_ONLY
+        return p.get("action") not in READ_ONLY and not p.get("dry_run")
+    if method == "library_family":
+        return bool(p.get("place") or p.get("component"))
+    if method == "library_search":
+        return bool(p.get("place"))
+    if method == "simulate":
+        return p.get("action", "run") in ("set", "remove") or any(
+            p.get(k) not in (None, "", [], {}) for k in (
+                "kind", "supports", "loads", "settings", "gravity",
+                "fineness", "refine", "leave_out"))
     if method == "sheet_rules":
         return any(p.get(k) is not None for k in (
             "thickness", "bend_radius", "k_factor", "gap")) \
