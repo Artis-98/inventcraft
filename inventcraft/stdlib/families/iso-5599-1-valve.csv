@@ -1,0 +1,22 @@
+# id: iso-5599-1-valve
+# name: Solenoid Valve
+# standard: ISO 5599-1
+# category: Pneumatics/Valves
+# source: ISO 5599-1:1989 Tables 1 and 2, as its public preview prints them, https://cdn.standards.iteh.ai/samples/11670/ab79e5d886d3468682115717cbedbc43/ISO-5599-1-1989.pdf; found the same in ISO 5599-1:1978, https://cdn.standards.iteh.ai/samples/2798/f8dd9eedf0074fb392a694b7b5f4518e/ISO-5599-1-1978.pdf, and in ISO 5599-2:1990, https://cdn.standards.iteh.ai/samples/11671/17427b5a9a26446fbc6425460593db2a/ISO-5599-2-1990.pdf. The slots, screw holes and largest outline of the mounting surface are the standard's; the body over it and its solenoids are typical only, every maker's differ
+# licence: MIT
+# keywords: solenoid directional control valve 5/2 pneumatic air electropneumatic spool
+# choose: valve_size, solenoids
+# labels: valve_size = Valve size, solenoids = Solenoids, W = Width, height = Height
+size,valve_size,solenoids,on:Solenoid 12,A,B,C,D,G,L1,L2,P,W,X,screw_size,screw,height,coil,coil_length,coil_up
+1 single,1,single,0,4.5,9,9,14,3,32.5,32.5,8.5,38,16.5,5,5.5,42,30,40,6
+1 double,1,double,1,4.5,9,9,14,3,32.5,32.5,8.5,38,16.5,5,5.5,42,30,40,6
+2 single,2,single,0,7,12,10,19,3,40.5,40.5,10,50,22,6,6.6,50,30,40,10
+2 double,2,double,1,7,12,10,19,3,40.5,40.5,10,50,22,6,6.6,50,30,40,10
+3 single,3,single,0,10,16,11.5,24,4,53,53,13,64,29,8,9,62,36,45,14
+3 double,3,double,1,10,16,11.5,24,4,53,53,13,64,29,8,9,62,36,45,14
+4 single,4,single,0,13,20,14.5,29,4,64.5,77.5,15.5,74,36.5,8,9,74,36,45,20
+4 double,4,double,1,13,20,14.5,29,4,64.5,77.5,15.5,74,36.5,8,9,74,36,45,20
+5 single,5,single,0,17,25,18,34,5,79.5,91.5,19,88,42,10,11,88,36,45,26
+5 double,5,double,1,17,25,18,34,5,79.5,91.5,19,88,42,10,11,88,36,45,26
+6 single,6,single,0,20,30,22,44,5,95,105,22.5,108,50.5,10,11,104,36,45,34
+6 double,6,double,1,20,30,22,44,5,95,105,22.5,108,50.5,10,11,104,36,45,34

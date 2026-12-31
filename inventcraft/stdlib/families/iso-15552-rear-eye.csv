@@ -1,0 +1,17 @@
+# id: iso-15552-rear-eye
+# name: Cylinder Rear Eye
+# standard: ISO 15552
+# category: Pneumatics/Cylinder Mountings
+# source: ISO 6431:1983, as its public preview prints it, https://cdn.standards.iteh.ai/samples/12785/b1f6b69a60fa465282b670405fd12279/ISO-6431-1983.pdf, and IS 10143:1995, which is ISO 6431:1992, https://law.resource.org/pub/in/bis/S01/is.10143.1995.pdf, both Table 6; the holes on the cover are ISO 15552:2018 Table 2's. The eye is as round as the standard allows at most
+# licence: MIT
+# keywords: swivel mounting pin tenon plain eye pneumatic MP4
+# choose: bore
+# labels: bore = Bore, pin = Pin diameter, eye_width = Eye width, reach = Pin height, square = Width
+size,bore,square,spacing,screw_hole,pilot,thickness,pin,eye_width,reach,eye_radius
+32,32,45,32.5,6.6,30,10,10,26,22,11
+40,40,54,38,6.6,35,10,12,28,25,13
+50,50,64,46.5,9,40,12,12,32,27,13
+63,63,75,56.5,9,45,12,16,40,32,17
+80,80,93,72,11,45,16,16,50,36,17
+100,100,110,89,11,55,16,20,60,41,21
+125,125,134,110,13.5,60,20,25,70,50,26

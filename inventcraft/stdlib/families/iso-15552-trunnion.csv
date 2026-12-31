@@ -1,0 +1,17 @@
+# id: iso-15552-trunnion
+# name: Cylinder Centre Trunnion
+# standard: ISO 15552
+# category: Pneumatics/Cylinder Mountings
+# source: ISO 6431:1983, as its public preview prints it, https://cdn.standards.iteh.ai/samples/12785/b1f6b69a60fa465282b670405fd12279/ISO-6431-1983.pdf, and IS 10143:1995, which is ISO 6431:1992, https://law.resource.org/pub/in/bis/S01/is.10143.1995.pdf, both Table 8. The pins and their shoulders are the standard's, height is its largest; the opening is made to go round this library's cylinder and it and the length are typical only
+# licence: MIT
+# keywords: swivel mounting pins middle intermediate pneumatic MT4
+# choose: bore
+# labels: bore = Bore, pin = Pin diameter, shoulders = Width, height = Height
+size,bore,pin,pin_length,shoulders,height,opening,length,mid_stroke_0
+32,32,12,12,50,65,47,20,73
+40,40,16,16,63,75,54.6,24,82.5
+50,50,16,16,75,95,65.8,24,90
+63,63,20,20,90,105,79.9,28,97.5
+80,80,20,20,110,130,98.7,28,110
+100,100,25,25,132,145,122.2,36,120
+125,125,25,25,160,175,147.6,36,145

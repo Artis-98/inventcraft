@@ -1,0 +1,20 @@
+# id: iso-6150-coupling-plug
+# name: Quick Coupling Plug
+# standard: ISO 6150
+# category: Pneumatics/Fittings
+# source: ISO 6150:1988 Tables 1 and 2, as its public preview prints them, https://cdn.standards.iteh.ai/samples/12391/e0446fae88c24d7ab32fbf34b204f74f/SIST-ISO-6150-1997.pdf, and IS 15097:2002, https://law.resource.org/pub/in/bis/S01/is.15097.2002.pdf. What goes into the socket is the standard's; the bore, the shoulder and what is behind it are typical only, and the hose tail or thread there is left out. Series A is for 10 bar, series B for 16 bar
+# licence: MIT
+# keywords: compressed air hose nipple connector
+# choose: series, nominal
+# labels: series = Series, nominal = Nominal diameter, land = Diameter, reach = Length
+size,series,nominal,tip,land,neck,shank,reach,groove,groove_width,nose,bore,shoulder,shoulder_length
+A 6,A,6,4.5,6,4.5,6,16,7.75,1.5,5.75,2.5,11,5
+A 10,A,10,8,10,8,10,20,9.5,3.5,6.5,6,15,5
+A 13,A,13,11,13,11,13,21,9.5,3.5,6.5,9,18,5
+A 15,A,15,13,15,13,15,24,9.5,3.5,6.5,11,20,5
+A 18,A,18,16,18,16,18,27,9.5,3.5,6.5,14,23,5
+B 7,B,7,4.55,6.5,4.45,7,20,8,2.5,5,2.45,11,5
+B 12,B,12,8.2,11,7.9,11.9,23.6,9.4,2.8,5.4,5.9,15.9,5
+B 15,B,15,11,14.4,11.6,15.2,26.1,12.3,2.6,7.65,9.6,19.2,5
+B 17,B,17,14.4,16.8,14.3,16.8,34.8,14.7,2.8,9.55,12.3,20.8,5
+B 23,B,23,20.55,23,20.45,23,35,10.7,3,6.5,18.45,27,5

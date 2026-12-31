@@ -1,0 +1,15 @@
+# id: din-6336-star-grip
+# name: Star Grip
+# standard: DIN 6336
+# category: Machine Parts/Knobs and Handles
+# source: IS 2909:1998 Table 1, which is taken from DIN 6336, https://law.resource.org/pub/in/bis/S01/is.2909.1998.pdf; found the same, and the waist with it, in https://www.wegertseder.com/Download/techdat/DIN-6336-Sterngriffe-D-mit-Durchgangsgewinde.pdf and in https://www.cki-com.ru/catalog/product/din6336/, but that the last has M16 50 high. Diameter, waist, height, hub and thread are the standard's, the number and the shape of the points typical. The wider hole over the thread, on which they differ, is left out
+# licence: MIT
+# keywords: star knob clamping handle lobe
+# choose: diameter
+# labels: diameter = Diameter, thread = Thread, height = Height
+size,diameter,thread,tap,hub,height,hub_height,waist
+32,32,M6,5,12,21,10,26
+40,40,M8,6.8,14,26,13,34
+50,50,M10,8.5,18,34,17,42
+63,63,M12,10.2,20,42,21,52
+80,80,M16,14,25,52,25,64

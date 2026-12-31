@@ -1,0 +1,16 @@
+# id: din-319-ball-knob
+# name: Ball Knob
+# standard: DIN 319
+# category: Machine Parts/Knobs and Handles
+# source: DIN 319:2013-04 form C, https://www.fasten.it/en/norms/norm/din_319; found the same in https://www.cki-com.ru/catalog/product/din319/. The flat at the foot is what height leaves of the ball, within 1 mm of the standard's rounded value. The recess round the thread is left out
+# licence: MIT
+# keywords: handle lever end round plastic
+# choose: diameter
+# labels: diameter = Diameter, thread = Thread, height = Height
+size,diameter,thread,tap,height,thread_depth
+16,16,M4,3.3,15,6
+20,20,M5,4.2,18,7.5
+25,25,M6,5,22.5,9
+32,32,M8,6.8,29,12
+40,40,M10,8.5,37,15
+50,50,M12,10.2,46,18

@@ -1,0 +1,16 @@
+# id: din-6335-palm-grip
+# name: Palm Grip
+# standard: DIN 6335
+# category: Machine Parts/Knobs and Handles
+# source: DIN 6335:2008-05 form D, https://www.fasten.it/en/norms/norm/din_6335; found the same in IS 2804:1998 Table 1, https://law.resource.org/pub/in/bis/S01/is.2804.1998.pdf, and in https://www.cki-com.ru/catalog/product/din6335/. Diameter, height, hub and thread are the standard's, the shape of the four arms typical. The wider hole over the thread, on which they differ, is left out
+# licence: MIT
+# keywords: cross handle clamping knob four lobe
+# choose: diameter
+# labels: diameter = Diameter, thread = Thread, height = Height
+size,diameter,thread,tap,hub,height,hub_height
+32,32,M6,5,12,21,10
+40,40,M8,6.8,14,26,14
+50,50,M10,8.5,18,34,20
+63,63,M12,10.2,20,42,25
+80,80,M16,14,25,52,30
+100,100,M20,17.5,32,65,38

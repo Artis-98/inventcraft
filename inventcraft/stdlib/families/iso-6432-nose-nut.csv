@@ -1,0 +1,16 @@
+# id: iso-6432-nose-nut
+# name: Round Cylinder Nose Nut
+# standard: ISO 6432
+# category: Pneumatics/Cylinder Mountings
+# source: ISO 6432:1985 Table 4, as its public preview prints it, https://cdn.standards.iteh.ai/samples/12787/ad920c8be66c48459ea0cce473c8c365/ISO-6432-1985.pdf; found the same in IS 12723:1988, https://law.resource.org/pub/in/bis/S01/is.12723.1988.pdf. flats and height are the largest it allows; the thread is drawn as a plain hole
+# licence: MIT
+# keywords: hexagon mounting nut pneumatic nose MR3
+# choose: bore
+# labels: bore = Bore, nose_thread = Thread, flats = Across flats, height = Height
+size,bore,nose_thread,nose,flats,height
+8,8,M12x1.25,12,19,7
+10,10,M12x1.25,12,19,7
+12,12,M16x1.5,16,24,8
+16,16,M16x1.5,16,24,8
+20,20,M22x1.5,22,32,11
+25,25,M22x1.5,22,32,11
