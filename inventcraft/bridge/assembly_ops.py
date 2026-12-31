@@ -165,6 +165,28 @@ def leaf_of(d: AssemblyDocument, text: str):
     return best, opened.component_path(best), text[len(best.name) + 1:]
 
 
+def _on_component(d: AssemblyDocument, on: Any) -> Tuple[str, Any]:
+    """Which component ``on`` begins with, and the rest of it. Several
+    have to be on one component."""
+    if isinstance(on, (list, tuple)) and on:
+        each = [_on_component(d, one) for one in on]
+        if len({of for of, _rest in each}) > 1:
+            raise BridgeError("BAD_QUERY", "on: give faces or edges of one "
+                              "component")
+        return each[0][0], [rest for _of, rest in each]
+    text = on.strip().strip("/") if isinstance(on, str) else ""
+    inner = leaf_of(d, text) if "/" in text else None
+    if inner is not None and inner[2]:
+        return inner[0].name, inner[2]
+    first, slash, rest = text.partition("/")
+    if slash and rest:
+        try:
+            return find_occurrence(d, first, "on").name, rest
+        except BridgeError:
+            pass                    # a feature's own Extrude/top
+    return "", on
+
+
 def find_geometry(entry: Entry, what: str, where: Dict[str, Any]
                   ) -> Dict[str, Any]:
     """Faces, edges or vertices of the placed parts, by rule, in the
@@ -174,6 +196,19 @@ def find_geometry(entry: Entry, what: str, where: Dict[str, Any]
     d = need_assembly(entry)
     where = dict(where)
     name = where.pop("component", None)
+    if "on" in where:
+        # a handle as this answers one, Plate:1/@F:ae1c27: the part it is
+        # on, and what it is called there
+        of, where["on"] = _on_component(d, where["on"])
+        if of and name and not (of + "/").lower().startswith(
+                str(name).strip().strip("/").lower() + "/"):
+            asked = find_occurrence(d, name, "component") \
+                if "/" not in str(name) else None
+            if asked is None or not (of + "/").startswith(asked.name + "/"):
+                raise BridgeError(
+                    "BAD_QUERY", "on is a face of %s, and component is %s"
+                    % (of, name), ["Leave component out; on says it."])
+        name = of or name
     opened = flat(d)
     parts = [o for o in opened.active()
              if o.shape is not None and not o.shape.IsNull()]
