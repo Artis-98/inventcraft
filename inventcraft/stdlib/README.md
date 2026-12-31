@@ -106,6 +106,11 @@ cylinders is the largest the standards allow; a maker's may be smaller.
   cylinder foot, flange and rear clevis. The foot and the rear clevis are in
   no public standard: MitCad compared makers' tables for them, so check them
   against the ones you buy.
+* **cadbuildr fabrication**, <https://github.com/cadbuildr/fabrication>,
+  commit `f1886c9`, MIT. The DIN rail 15 high and the 5.2 mm slots.
+* **build123d**, <https://github.com/build123d/build123d>, commit `a57e0e9`,
+  Apache-2.0. The DIN rail 7.5 high and the 6.2 mm slots, from
+  `examples/din_rail.py`.
 * **BOSL2** by Revar Desmera and contributors,
   <https://github.com/BelfrySCAD/BOSL2>, commit `e3d3317`, BSD-2-Clause. The
   NEMA 34 and 42 stepper motors, from `nema_steppers.scad`.

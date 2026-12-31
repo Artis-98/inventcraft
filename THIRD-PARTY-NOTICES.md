@@ -70,6 +70,8 @@ texts are in `inventcraft/stdlib/LICENSES/`.
 | **FreeCAD BIM profiles** (the FreeCAD project) | Steel profile sizes and thicknesses | LGPL-2.1-or-later |
 | **cq_warehouse** (Gumyr) | Ball bearing bore, outside diameter and width | Apache-2.0 |
 | **MitCad** (MitCad contributors) | Pneumatic cylinder, cylinder mounting and rod end sizes | MIT |
+| **cadbuildr fabrication** (cadbuildr) | DIN rail sizes | MIT |
+| **build123d** (its authors) | DIN rail sizes | Apache-2.0 |
 | **BOSL2** (Revar Desmera and contributors) | NEMA 34 and 42 stepper motor sizes | BSD-2-Clause |
 
 The tables are plain CSV files beside the program, so they can be read,
