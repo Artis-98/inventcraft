@@ -11,6 +11,7 @@ can use it.
 fasteners/   bolts, screws, nuts, washers, pins, retaining rings, rods
 bearings/    ball bearings
 profiles/    steel shapes, copper tube and cable for the Frame Generator
+families/    parts of any shape: a backbone .icpart and its table
 LICENSES/    the licences the sources are under
 ```
 
@@ -96,6 +97,21 @@ each file says which:
 The files under LGPL-2.1-or-later stay under it, changed or not: anyone
 may use, copy and change them, and a changed copy handed on is under the
 same licence. The full texts are in `LICENSES/`.
+
+### Linear motion and drives
+
+The part families in `families/` are drawn by `tools/stdlib/families`, one
+script each. Sizes of a public standard are facts, given away as CC0-1.0
+where the table says so; a table's `typical` line says what no standard
+fixes and `one source` what could not be checked in a second place.
+
+* **IEC motors** (`motor-iec-60072`): feet and flanges from IEC 60072-1:2022
+  tables 1 and 2, in its publisher's free sample; shaft ends, flange
+  thickness and which flange a frame has from IS 1231:1974 and IS 2223:1983
+  (<https://law.resource.org/pub/in/bis/S05/>), which also have the feet and
+  flanges. Body diameter and length are in no standard: typical ones from
+  **cad-parts** by Liwuzhan, <https://github.com/liwuzhan/cad-parts>, commit
+  `e65285e`, MIT (`LICENSES/cad-parts-LICENSE.txt`).
 
 ## Rebuilding it
 
