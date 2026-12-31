@@ -1113,6 +1113,132 @@ def _generate(d, args: Dict[str, Any], occ, find=None) -> Dict[str, Any]:
     return made
 
 
+def _library_folder(entry, d) -> str:
+    base = d.base_dir or os.path.dirname(entry.path or "")
+    if not base:
+        raise BridgeError("BAD_VALUE", "save the assembly first: library "
+                          "parts go in a Library folder beside it",
+                          ["save_document(doc, path)"])
+    return os.path.join(base, "Library")
+
+
+def _left_out() -> Dict[str, Any]:
+    from ..core import families as tables
+    return {"left_out": [{"file": path, "why": why} for path, why in
+                         sorted(tables.left_out.items())]} \
+        if tables.left_out else {}
+
+
+def _family_info(fam, choose, offset: int, limit: int) -> Dict[str, Any]:
+    """A part family's columns, and its sizes a page at a time."""
+    rows = fam.rows
+    if choose:
+        unknown = [k for k in choose if k != "size" and k not in fam.columns]
+        if unknown:
+            raise BridgeError("BAD_VALUE", "%s has no column %s" % (
+                fam.name, ", ".join(unknown)),
+                ["columns: " + ", ".join(fam.columns)])
+        rows = [r for r in rows if all(
+            str(r[k]) == str(v) or (isinstance(r[k], float) and
+                                    isinstance(v, (int, float))
+                                    and abs(r[k] - v) < 1e-9)
+            for k, v in choose.items())]
+    page = rows[offset:offset + limit]
+    out: Dict[str, Any] = {
+        "family": fam.id, "name": fam.name, "category": fam.category,
+        "own": fam.own, "choose": fam.choices(), "columns": fam.columns,
+        "free": [{"name": f.name, "least": f.least, "most": f.most,
+                  "step": f.step} for f in fam.free],
+        "total": len(rows), "sizes": page}
+    if fam.standard:
+        out["standard"] = fam.standard
+    if fam.order_column():
+        out["order_number"] = fam.order_column()
+    if offset + len(page) < len(rows):
+        out["next_offset"] = offset + len(page)
+    return out
+
+
+@op
+def library_family(ws: Workspace, family: str = "", size: str = "",
+                   values: Optional[Dict[str, float]] = None,
+                   choose: Optional[Dict[str, Any]] = None,
+                   offset: int = 0, limit: int = 50, place: Any = False,
+                   component: str = "", doc: str = "") -> Dict[str, Any]:
+    """Part families: every one, or with ``family`` its columns and sizes
+    (``choose`` keeps the ones with those values).  With ``place`` a size
+    is placed in the assembly ``doc``, its free ``values`` given; with
+    ``component`` that component is changed to it, its constraints kept."""
+    from ..core import families as tables
+    from ..core import standard_parts as sp
+
+    listed = sp.families(fresh=True)
+    if not family and not component:
+        return dict({"families": [
+            {"family": f.id, "name": f.name, "category": f.category,
+             "sizes": len(f.rows), "own": f.table.own}
+            for f in listed if f.table is not None]}, **_left_out())
+    if not place and not component:
+        fam = next((f for f in listed if f.id == family), None)
+        if fam is None or fam.table is None:
+            raise BridgeError(
+                "NOT_FOUND", "there is no part family %r" % family,
+                ["library {families: true} lists them"])
+        return dict(_family_info(fam.table, choose, max(int(offset), 0),
+                                 max(int(limit), 1)), **_left_out())
+    entry = ws.get(doc)
+    d = need_assembly(entry)
+    occ = find_occurrence(d, component) if component else None
+    held = sp.spec_of(d.component_path(occ)) if occ is not None else None
+    if occ is not None and not family:
+        if not held:
+            raise BridgeError("BAD_VALUE", "%s is not a part from the "
+                              "library" % occ.name)
+        family = held["family"]
+    fam = next((f for f in listed if f.id == family), None)
+    if fam is None:
+        raise BridgeError("NOT_FOUND", "the library has no %r%s" % (
+            family, "; the part stays as it is" if occ is not None else ""),
+            ["library {families: true} lists the part families"])
+    if not size and choose and fam.table is not None:
+        rows = _family_info(fam.table, choose, 0, 5)
+        if rows["total"] != 1:
+            raise BridgeError("BAD_VALUE", "%d sizes have those values: "
+                              "name one" % rows["total"],
+                              [r["size"] for r in rows["sizes"]])
+        size = rows["sizes"][0]["size"]
+    size = str(size or (held or {}).get("size", ""))
+    if held and held["family"] == family:
+        # what is not said stays as it was, where the size allows it
+        kept = dict(held.get("values") or {})
+        kept.update(values or {})
+        values = kept
+    try:
+        length = float((values or {}).get("length", 0.0)
+                       or (held or {}).get("length", 0.0)) \
+            if fam.table is None else 0.0
+        spec = sp.spec(fam.id, size, length,
+                       values if fam.table is not None else None)
+        if size not in fam.sizes():
+            raise KeyError("%s has no size %s" % (fam.name, size))
+        path = sp.write_part(spec, _library_folder(entry, d))
+    except KeyError as exc:
+        raise BridgeError("BAD_VALUE", str(exc.args[0]),
+                          ["library {family: %r} lists its sizes" % family])
+    except ValueError as exc:
+        raise BridgeError("BAD_VALUE", str(exc))
+    if occ is not None:
+        out = assembly_tool(ws, "replace", doc=entry.handle,
+                            component=occ.name, file=path)
+        out["spec"] = spec
+        return out
+    from .assembly_ops import place_component
+    out = {"spec": spec, "description": sp.description(spec),
+           "placed": place_component(ws, doc=entry.handle, file=path)}
+    out["doc"], out["revision"] = entry.handle, out["placed"]["revision"]
+    return out
+
+
 @op
 def library_search(ws: Workspace, text: str, limit: int = 20,
                    place: int = 0, doc: str = "") -> Dict[str, Any]:
@@ -1139,13 +1265,7 @@ def library_search(ws: Workspace, text: str, limit: int = 20,
         if hit.path:
             path = hit.path
         else:
-            base = d.base_dir or os.path.dirname(entry.path or "")
-            if not base:
-                raise BridgeError("BAD_VALUE", "save the assembly first: "
-                                  "library parts go in a Library folder "
-                                  "beside it", ["save_document(doc, path)"])
-            folder = os.path.join(base, "Library")
-            path = sp.write_part(hit.spec, folder)
+            path = sp.write_part(hit.spec, _library_folder(entry, d))
         out["placed"] = place_component(ws, doc=entry.handle, file=path)
         # the assembly has changed: say so where a change says it, or the
         # next one is refused as made on an old revision
@@ -1161,8 +1281,11 @@ def library(ws: Workspace, action: str, doc: str = "", folder: str = "",
             category: str = "My Parts", keywords: str = "",
             description: str = "", name: str = "", sketch: str = "",
             shape: str = "", a: float = 0.0, b: float = 0.0,
-            c: float = 0.0) -> Dict[str, Any]:
+            c: float = 0.0, table: str = "", check: bool = True
+            ) -> Dict[str, Any]:
     """Your own libraries, as Add to Library and the Punch Library do:
+    add_family files a saved part as a part family, ``table`` its sizes as
+    CSV text or a CSV file (core/families.py), every size built once;
     add_part files a saved part in a library folder; punches lists the
     punches; add_punch saves one (shape round|square|rect|obround|keyhole|
     ... with a, b, c, or the outline of a part's sketch); remove_punch."""
@@ -1201,6 +1324,9 @@ def library(ws: Workspace, action: str, doc: str = "", folder: str = "",
         except Exception as exc:                        # noqa: BLE001
             raise BridgeError("BAD_VALUE", str(exc))
         return {"saved": punches.save(punch), "name": name, "shape": shape}
+    if action == "add_family":
+        return _add_family(ws, doc, folder, category, keywords, name, table,
+                           check)
     if action == "add_part":
         entry = ws.get(doc)
         path = getattr(entry.document, "path", "") or ""
@@ -1213,5 +1339,61 @@ def library(ws: Workspace, action: str, doc: str = "", folder: str = "",
                               "folder yet; give one")
         return {"filed": libsearch.promote(path, target, category, keywords,
                                            description)}
-    raise BridgeError("BAD_VALUE", "action is add_part, punches, add_punch "
-                      "or remove_punch")
+    raise BridgeError("BAD_VALUE", "action is add_part, add_family, "
+                      "punches, add_punch or remove_punch")
+
+
+def _add_family(ws: Workspace, doc: str, folder: str, category: str,
+                keywords: str, name: str, table: str,
+                check: bool) -> Dict[str, Any]:
+    from ..core import families as tables, prefs
+
+    entry = ws.get(doc)
+    d = entry.document
+    path = getattr(d, "path", "") or ""
+    if not path.lower().endswith(".icpart"):
+        raise BridgeError("NOT_SAVED", "a family is made from a saved part")
+    if getattr(d, "modified", False):
+        raise BridgeError("NOT_SAVED", "save the part first: the family is "
+                          "made from the saved file")
+    if not table.strip():
+        raise BridgeError(
+            "BAD_VALUE", "table: the sizes, as CSV text or a CSV file",
+            ["the first column is size; the others are parameters (%s), "
+             "on:<feature>, prop:Stock Number, or words to choose by"
+             % ", ".join(tables.parameter_names(d)[:20])])
+    stem = os.path.splitext(os.path.basename(path))[0]
+    try:
+        if "\n" not in table.strip():
+            fam = tables.read(ops._absolute(table.strip(), "add_family"))
+        else:
+            fam = tables.parse(table, stem)
+            if fam.id == stem:
+                fam.id = ""             # made from its name when it is filed
+    except (OSError, ValueError) as exc:
+        raise BridgeError("BAD_VALUE", str(exc))
+    fam.name = name or fam.name
+    if category != "My Parts" or not fam.category:
+        fam.category = category
+    fam.keywords = keywords or fam.keywords
+    fam.path = os.path.splitext(path)[0] + ".csv"      # beside its part
+    wrong = tables.check(fam, build=check)
+    if wrong:
+        raise BridgeError("BAD_VALUE", "the family was not filed: "
+                          + wrong[0], wrong[1:20])
+    target = folder or next(iter(prefs.prefs().library_folders), "")
+    if not target:
+        raise BridgeError("BAD_VALUE", "folder: there is no library folder "
+                          "yet; give one")
+    try:
+        filed = tables.file(fam, path, target)
+    except (OSError, ValueError) as exc:
+        raise BridgeError("BAD_VALUE", str(exc))
+    listed = any(f.id == filed.id for f in tables.library())
+    return dict({"family": filed.id, "table": filed.path,
+                 "part": filed.backbone, "sizes": len(filed.rows),
+                 "in_library": listed},
+                **({} if listed else {"hint": "%s is not one of the user's "
+                                      "library folders: they add it with "
+                                      "Add Folder in Place from Library"
+                                      % target}))

@@ -2345,9 +2345,17 @@ def assembly_tool(action: str, doc: str = "", dry_run: bool = False,
       set limits. Sizes best first with why each fits, your own promoted
       parts too; place=N places the Nth in this assembly (motors, pulleys
       and boards come with ports, for fit and connect).
+    library {families: true} lists the part families (one part, a table of
+      its sizes; the user's own too). {family, choose? {column: value},
+      offset?, limit?} its columns, free values and sizes. {family, size,
+      values? {stroke: 100}, place: true} places one; {component, size?,
+      values?} changes the size of a placed library part, constraints kept.
     Vectors are [x, y, z] or "+X", "-Z"..."""
     if action == "library":
         held = dict(args or {})
+        if {"families", "family", "component"} & set(held):
+            held.pop("families", None)
+            return _call("library_family", doc=doc or None, **held)
         return _call("library_search", text=str(held.get("text", "")),
                      limit=int(held.get("limit", 20)),
                      place=int(held.get("place", 0)), doc=doc or None)
@@ -2638,11 +2646,14 @@ def library(action: str, doc: str = "", folder: str = "",
             category: str = "My Parts", keywords: str = "",
             description: str = "", name: str = "", sketch: str = "",
             shape: str = "", a: float = 0.0, b: float = 0.0,
-            c: float = 0.0) -> Any:
+            c: float = 0.0, table: str = "") -> Any:
     """Your own libraries, as the app's Add to Library and Punch Library.
     add_part: the saved part (doc) filed in a library folder (folder, or
     the first in Application Options) under category, with keywords and
-    description to find it by. punches: every punch, the shipped ones and
+    description to find it by. add_family: the saved part (doc) as a part
+    family: table is its sizes, CSV text or a CSV file, a row each, every
+    one built once before it is filed (ic://guide/assemblies has the
+    format). punches: every punch, the shipped ones and
     your own, and where yours are kept. add_punch: name, and shape
     (round, square, rect, obround, keyhole ...) with a, b, c, or sketch:
     a sketch of doc whose closed outline becomes the punch. remove_punch:
@@ -2650,7 +2661,7 @@ def library(action: str, doc: str = "", folder: str = "",
     return _call("library", action=action, doc=doc or None, folder=folder,
                  category=category, keywords=keywords,
                  description=description, name=name, sketch=sketch,
-                 shape=shape, a=a, b=b, c=c)
+                 shape=shape, a=a, b=b, c=c, table=table)
 
 
 @server.tool(annotations=READ)
