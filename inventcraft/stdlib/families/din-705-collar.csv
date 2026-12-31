@@ -1,0 +1,30 @@
+# id: din-705-collar
+# name: Shaft Collar
+# standard: DIN 705
+# category: Motion/Shaft Collars
+# source: IS 2995:1988 Table 1, https://law.resource.org/pub/in/bis/S01/is.2995.1988.pdf, and the page on DIN 705 at https://www.fasten.it/en/norms/norm/din_705: the sizes both have alike; 2.5, 10 and 36, where they differ, are left out
+# licence: CC0-1.0
+# keywords: set collar adjusting ring stop ring lock shaft IS 2995
+# choose: bore
+size,bore,width,outside,screw,tap
+2,2,3.5,6,M2,1.6
+3,3,5,7,M2,1.6
+4,4,5,8,M2.5,2.05
+5,5,6,10,M3,2.5
+6,6,8,12,M4,3.3
+8,8,8,16,M4,3.3
+12,12,12,22,M6,5
+14,14,12,25,M6,5
+16,16,12,28,M6,5
+18,18,14,32,M6,5
+20,20,14,32,M6,5
+22,22,14,36,M6,5
+25,25,16,40,M8,6.8
+30,30,16,45,M8,6.8
+32,32,16,50,M8,6.8
+40,40,18,63,M10,8.5
+45,45,18,70,M10,8.5
+50,50,18,80,M10,8.5
+56,56,18,80,M10,8.5
+63,63,20,90,M10,8.5
+70,70,20,100,M10,8.5
