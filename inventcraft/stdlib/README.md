@@ -112,6 +112,11 @@ fixes and `one source` what could not be checked in a second place.
   flanges. Body diameter and length are in no standard: typical ones from
   **cad-parts** by Liwuzhan, <https://github.com/liwuzhan/cad-parts>, commit
   `e65285e`, MIT (`LICENSES/cad-parts-LICENSE.txt`).
+* **Roller chain sprockets** (`sprocket-iso-606`): chain sizes, tooth form
+  and rim from ISO 606:1982, printed as IS 2403:1991
+  (<https://law.resource.org/pub/in/bis/S01/is.2403.1991.pdf>), checked
+  against cadbuildr's stdlib, <https://github.com/cadbuildr/stdlib>, commit
+  `fd127fc`.
 
 ## Rebuilding it
 
