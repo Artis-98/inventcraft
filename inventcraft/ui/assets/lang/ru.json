@@ -5201,6 +5201,15 @@
 "Turn the wheel": "Покрутите колесо",
 "Push, twist and tilt the cap": "Нажимайте, поворачивайте и наклоняйте колпачок",
 "None found": "Не найдена",
-"Window": "Окно"
+"Window": "Окно",
+"Buttons like": "Кнопки как в",
+"Orbit with": "Вращать вид",
+"Pan with": "Сдвигать вид",
+"Pan with the left button": "Панорама левой кнопкой",
+"Left button": "Левая кнопка",
+"Right button": "Правая кнопка",
+"Wheel button": "Кнопка колеса",
+"Wheel button with Shift": "Кнопка колеса с Shift",
+"%s, following the system": "%s, как в системе"
 }
 }

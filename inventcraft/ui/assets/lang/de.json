@@ -5201,6 +5201,15 @@
 "Turn the wheel": "Drehen Sie das Rad",
 "Push, twist and tilt the cap": "Kappe drücken, drehen und kippen",
 "None found": "Keine gefunden",
-"Window": "Fenster"
+"Window": "Fenster",
+"Buttons like": "Tasten wie",
+"Orbit with": "Orbit mit",
+"Pan with": "Verschieben mit",
+"Pan with the left button": "Mit der linken Taste verschieben",
+"Left button": "Linke Taste",
+"Right button": "Rechte Taste",
+"Wheel button": "Radtaste",
+"Wheel button with Shift": "Radtaste mit Umschalt",
+"%s, following the system": "%s, folgt dem System"
 }
 }

@@ -5201,6 +5201,15 @@
 "Turn the wheel": "ホイールを回す",
 "Push, twist and tilt the cap": "キャップを押す、ひねる、傾ける",
 "None found": "見つかりません",
-"Window": "ウィンドウ"
+"Window": "ウィンドウ",
+"Buttons like": "ボタンの割り当て",
+"Orbit with": "オービットのボタン",
+"Pan with": "画面移動のボタン",
+"Pan with the left button": "左ボタンで画面移動",
+"Left button": "左ボタン",
+"Right button": "右ボタン",
+"Wheel button": "ホイール ボタン",
+"Wheel button with Shift": "Shift とホイール ボタン",
+"%s, following the system": "%s (システムに合わせる)"
 }
 }

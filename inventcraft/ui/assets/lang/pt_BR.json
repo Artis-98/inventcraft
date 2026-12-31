@@ -5206,6 +5206,15 @@
 "Turn the wheel": "Gire a roda",
 "Push, twist and tilt the cap": "Empurre, gire e incline o manípulo",
 "None found": "Nenhum encontrado",
-"Window": "Janela"
+"Window": "Janela",
+"Buttons like": "Botões como",
+"Orbit with": "Orbitar com",
+"Pan with": "Pan com",
+"Pan with the left button": "Pan com o botão esquerdo",
+"Left button": "Botão esquerdo",
+"Right button": "Botão direito",
+"Wheel button": "Botão da roda",
+"Wheel button with Shift": "Botão da roda com Shift",
+"%s, following the system": "%s, conforme o sistema"
 }
 }

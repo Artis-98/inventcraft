@@ -291,7 +291,8 @@ class StartPage(QtWidgets.QWidget):
         row.addWidget(QtWidgets.QLabel("and how much of it"))
         self.level = QtWidgets.QComboBox()
         for name, tip in levels.LEVELS.items():
-            self.level.addItem(name)
+            # with data, so the list is put into the window's language
+            self.level.addItem(name, name)
             self.level.setItemData(self.level.count() - 1, tip,
                                    QtCore.Qt.ToolTipRole)
         self.level.setToolTip(

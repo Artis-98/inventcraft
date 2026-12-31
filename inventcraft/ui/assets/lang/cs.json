@@ -5201,6 +5201,15 @@
     "Turn the wheel": "Otočte kolečkem",
     "Push, twist and tilt the cap": "Tlačte, otáčejte a naklánějte hlavici",
     "None found": "Nenalezena",
-    "Window": "Okno"
+    "Window": "Okno",
+"Buttons like": "Tlačítka jako",
+"Orbit with": "Obíhat pomocí",
+"Pan with": "Posouvat pomocí",
+"Pan with the left button": "Posouvat levým tlačítkem",
+"Left button": "Levé tlačítko",
+"Right button": "Pravé tlačítko",
+"Wheel button": "Tlačítko kolečka",
+"Wheel button with Shift": "Tlačítko kolečka s Shift",
+"%s, following the system": "%s, podle systému"
   }
 }
