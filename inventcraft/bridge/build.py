@@ -282,6 +282,16 @@ class Build:
         return sorted(collect_regions(ctx, {sketch_id}),
                       key=lambda r: -r["area"])
 
+    @staticmethod
+    def _open_as_surface(sketch: Any) -> List[str]:
+        """How an open line or curve is meant, when that is what there is."""
+        if sketch is None or not any(
+                not e.construction and e.kind not in ("circle", "ellipse")
+                for e in sketch.entities.values()):
+            return []
+        return ['A surface from an open line or curve: extrude or revolve '
+                'with "operation": "surface".']
+
     def profiles(self, value: Any, sketch_id: int) -> List[List[float]]:
         items: List[Tuple[int, Tuple[float, float]]] = []
 
@@ -296,7 +306,8 @@ class Build:
                     (['Join two ends with {"coincident": [end, end]}.']
                      if where else [])
                     + ["Use rect, circle or polygon, or a closed polyline; "
-                     "sketch_status shows what is open."])
+                     "sketch_status shows what is open."]
+                    + self._open_as_surface(held))
             return [(sid, r["centre"]) for r in pick_regions(regions, how)]
 
         if value is None or isinstance(value, str) and not \
