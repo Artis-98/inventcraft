@@ -34,7 +34,9 @@ ALONE = ("test_assembly_tools", "test_copy_paste", "test_clipboard",
          "test_paste", "test_dpi_scale", "test_remote_rebuild",
          "test_batch13", "test_batch20", "test_batch21", "test_batch22",
          "test_view_timing", "test_benchmark", "test_stress",
-         "test_free_window", "test_live", "test_guided_window")
+         "test_free_window", "test_live", "test_guided_window",
+         "test_airflow_window", "test_airflow_heat_window", "test_contact",
+         "test_groups_and_insides")
 
 
 def alone(name: str) -> bool:

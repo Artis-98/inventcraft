@@ -42,3 +42,7 @@ first = attempts[0][1]
 assert first.read_text(encoding="utf-8") == "FAIL first attempt"
 assert any(str(first) in line for line in diagnostics)
 print("PASS Windows child settings, retry and first-pass diagnostics")
+
+for name in ("airflow_window", "airflow_heat_window", "contact", "groups_and_insides"):
+    assert run_tests.alone("test_" + name + ".py"), name
+print("PASS reserve the slow and timed scripts for individual runs")
