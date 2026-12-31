@@ -407,18 +407,29 @@ def _bounds(faces, precision):
     for face in faces:
         BRepBndLib.Add_s(face, box, False)
     box.Enlarge(precision)
-    return box
+    return box.Get()  # Includes the OCC gap and mesh precision.
+
+
+def _nearby(box, columns):
+    """Indices of all boxes that touch or overlap, including tangencies."""
+    import numpy as np
+
+    x, y, z, u, v, w = columns
+    return np.flatnonzero((x <= box[3]) & (u >= box[0]) &
+                          (y <= box[4]) & (v >= box[1]) &
+                          (z <= box[5]) & (w >= box[2]))
 
 
 def _independent(body, rounds, sides):
     # Reject both participants before splitting a failed batch. Otherwise
     # either half can succeed alone while the union cuts through the web.
-    boxes = [_bounds(group, body.precision) for group in sides]
+    import numpy as np
+
+    boxes = np.array([_bounds(group, body.precision) for group in sides])
     bad = set()
     for i, box in enumerate(boxes):
-        for j in range(i):
-            if not box.IsOut(boxes[j]) and not _no_interference(
-                    kernel.compound(sides[i] + sides[j])):
+        for j in _nearby(box, boxes[:i].T):
+            if not _no_interference(kernel.compound(sides[i] + sides[j])):
                 bad.update((i, j))
     # The original walls of a rejected round remain. If that blocks a
     # neighbour, reconsider its walls in turn. Only new surfaces can
@@ -431,12 +442,14 @@ def _independent(body, rounds, sides):
         return []
     walls = {face: i for i, r in enumerate(rounds) for face in r.walls}
     pending = []
-    for n, face in enumerate(body.faces):
-        box = _bounds([face], body.precision)
-        for i, ends in nearby:
-            if n in ends or boxes[i].IsOut(box) or walls.get(n) == i:
-                continue
-            pending.append((i, walls.get(n), face))
+    # Six contiguous columns, one mask per round. Avoid allocating the
+    # full faces-by-rounds matrix for large perforated parts.
+    columns = np.array([_bounds([face], body.precision)
+                        for face in body.faces]).T.copy()
+    for i, ends in nearby:
+        for n in _nearby(boxes[i], columns):
+            if n not in ends and walls.get(n) != i:
+                pending.append((i, walls.get(n), body.faces[n]))
     while pending:
         deferred = []
         before = len(bad)

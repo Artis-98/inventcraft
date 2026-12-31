@@ -269,6 +269,41 @@ def local_check_cost():
 local_check_cost()
 
 
+def many_rounds():
+    import time
+    from unittest.mock import patch
+
+    shape = kernel.boolean_many(kernel.box(100, 100, 8),
+                                [cylinder(3, 8, 5 + 10*i, 5 + 10*j, 0)
+                                 for i in range(10) for j in range(10)], "cut")
+    elapsed = []
+    original = meshconvert._independent
+
+    def measured(*args):
+        start = time.process_time()
+        result = original(*args)
+        elapsed.append(time.process_time() - start)
+        return result
+
+    # Compare CPU time with the rest of the same conversion. Importing
+    # and meshing the plate are excluded from both measurements.
+    source = Document()
+    source.add_feature(F.ImportFeature(path=stl(shape, "perforated")))
+    source.rebuild()
+    solid = kernel.explore(source.shape, kernel.TopAbs_SOLID)[0]
+    with patch.object(meshconvert, "_independent", measured):
+        start = time.process_time()
+        _, made, _ = meshconvert.convert(solid)
+        total = time.process_time() - start
+    cost = sum(elapsed)
+    check("100 separate holes convert without all-pairs overhead",
+          len(made) == 100 and cost <= max(.2, .5 * (total - cost)),
+          (len(made), cost, total))
+
+
+many_rounds()
+
+
 def prism(sides):
     """A plate with a hole of that many flat sides, drawn that way."""
     from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeFace,
