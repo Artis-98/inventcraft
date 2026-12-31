@@ -147,6 +147,18 @@ fixes and `one source` what could not be checked in a second place.
   ISO 2904:1977, printed as IS 7008 parts 2 and 3
   (<https://law.resource.org/pub/in/bis/S01/>), checked against bd_warehouse,
   commit `27da3e2`.
+* **Profiled linear guides** (`linear-guide-rail`, `linear-guide-carriage`):
+  rails 15 to 25 and flanged carriages from **MitCad**, commit `7016b9d`, MIT;
+  the same rails, rail 30 and the narrow blocks from **nos-modelar** by Tiago
+  Marconde Chadeck, <https://github.com/warbookbr/nos-modelar>, commit
+  `addf2b7`, MIT (`LICENSES/MIT nos-modelar.txt`). Rail height, carriage
+  length, gap and flange thickness are typical ones of our own. Sizes 35 and
+  45 and the high blocks are left out: no open source has them.
+* **Ball screws** (`ball-screw-iso-3408`): the nominal diameters and leads
+  that ISO 3408-2:1991, printed as IS 14872-2:2000
+  (<https://law.resource.org/pub/in/bis/S01/is.14872.2.2000.pdf>), and the
+  public preview of ISO 3408-2:2021 both have. A plain bar; nuts are left
+  out, their sizes being in one public place only.
 * **Large linear ball bearings** (`linear-ball-bearing`): **BOSL2** by Revar
   Desmera and its contributors, <https://github.com/BelfrySCAD/BOSL2>, commit
   `e3d3317`, BSD-2-Clause (`LICENSES/BSD-2-Clause BOSL2.txt`), its only source.
