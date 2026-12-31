@@ -153,6 +153,21 @@ fixes and `one source` what could not be checked in a second place.
 * **Parallel keys** (`parallel-key-iso-773`): IS 2048:1983
   (<https://law.resource.org/pub/in/bis/S01/is.2048.1983.pdf>), the same as
   BS 4235-1 at <https://roymech.org/Useful_Tables/Keyways/keyways.html>.
+* **Bearing units** (`bearing-unit-pillow-iso-3228`, `-square-`, `-oval-`):
+  the housings from the free samples of ISO 3228:2013 and ISO 3228:1993, the
+  bearings from that of ISO 9628:1992, checked against cad-parts, commit
+  `e65285e`. Lengths and widths are the largest the standard allows.
+* **Timing pulleys** (`timing-pulley-straight`, `timing-pulley-round`): XL and
+  L from ISO 5294:1989, printed as IS 11507:2009
+  (<https://law.resource.org/pub/in/bis/S01/is.11507.2009.pdf>); T5, T10, 5M
+  and 8M from **solidcraft-gear-kit** by the Gear Kit contributors,
+  <https://github.com/rob089/solidcraft-gear-kit>, commit `5dd62f1`, MIT
+  (`LICENSES/MIT solidcraft-gear-kit.txt`), which has them from DIN 7721-2
+  and ISO 13050.
+* **V-belt pulleys** (`v-belt-pulley-iso-4183`): IS 3142:1993
+  (<https://law.resource.org/pub/in/bis/S01/is.3142.1993.pdf>), checked
+  against mechanical-handbook-ai,
+  <https://github.com/lorip01505/mechanical-handbook-ai>, commit `79439ba`.
 
 ## Rebuilding it
 

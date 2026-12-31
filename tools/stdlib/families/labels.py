@@ -13,7 +13,23 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
 
 _CYLINDER = ("bore = Bore, stroke = Stroke, extension = Extension, "
              "rod = Rod diameter")
+_PULLEY = ("profile = Profile, belt = Belt width, z = Teeth, bore = Bore, "
+           "p = Pitch, od = Outside diameter")
 LABELS = {
+    "bearing-unit-pillow-iso-3228": "d = Shaft diameter, H = Axis height, "
+                                    "L = Length, A = Width, "
+                                    "J = Hole spacing",
+    "bearing-unit-square-iso-3228": "d = Shaft diameter, L = Width, "
+                                    "J = Hole spacing, N = Hole diameter, "
+                                    "A = Height",
+    "bearing-unit-oval-iso-3228": "d = Shaft diameter, H = Length, "
+                                  "L = Width, J = Hole spacing, "
+                                  "N = Hole diameter, A = Height",
+    "timing-pulley-straight": _PULLEY,
+    "timing-pulley-round": _PULLEY,
+    "v-belt-pulley-iso-4183": "section = Cross section, "
+                              "dp = Pitch diameter, grooves = Grooves, "
+                              "bore = Bore, od = Outside diameter",
     "din-705-collar": "bore = Bore, width = Width, "
                       "outside = Outside diameter",
     "en-60715-rail": "profile = Profile, slots = Slots, length = Length, "

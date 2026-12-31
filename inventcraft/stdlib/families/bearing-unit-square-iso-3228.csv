@@ -1,0 +1,21 @@
+# id: bearing-unit-square-iso-3228
+# name: Square Flange Bearing Unit
+# standard: ISO 3228
+# category: Motion/Bearing Units
+# source: ISO 3228 table 3 in the free sample of 2013, https://cdn.standards.iteh.ai/samples/53719/c2837cd5df80466cadd129a4b265e556/ISO-3228-2013.pdf, the bolt distances the same in that of 1993, https://cdn.standards.iteh.ai/samples/8437/84d8782ad61f4e0f948e9d35e099f2bf/ISO-3228-1993.pdf, and within half a millimetre in https://github.com/liwuzhan/cad-parts commit e65285e5a7c6347cb94e4a674b84abc637f2d3ab, MIT; the bearing: ISO 9628:1992 table 2, https://cdn.standards.iteh.ai/samples/17442/479020a83be040349e54a2377ae1694c/ISO-9628-1992.pdf
+# typical: the length and widths of the housing are the largest the standard allows, a maker's may be smaller, and the holes the smallest; how round the housing is about the bearing and the inner ring's thickness are our own; grease nipple and set screws are not drawn
+# left out: shafts below 20: the sources differ in which bearing they take; above 60: no open source has the bearing
+# keywords: housed insert bearing mounted ball bearing cast housing ISO 9628 JIS B 1557 JIS B 1559 GB/T 7810 UCF square flange four bolt flanged
+# licence: facts of public standards, CC0-1.0
+# choose: d
+# labels: d = Shaft diameter, L = Width, J = Hole spacing, N = Hole diameter, A = Height
+size,d,Da,S,S1,C,L,A,J,A1,A2,N
+UCF204,20,47,12.7,18.3,17,88,34,63.5,15,19,10.5
+UCF205,25,52,14.3,19.8,17,97,35,70,15,19,11.5
+UCF206,30,62,15.9,22.2,19,110,38,82.5,16,20,11.5
+UCF207,35,72,17.5,25.4,20,119,38,92,17,21,13
+UCF208,40,80,19,30.2,21,132,43,101.5,17,24,13
+UCF209,45,85,19,30.2,22,139,45,105,18,24,13
+UCF210,50,90,19,32.6,24,145,48,111,20,28,17
+UCF211,55,100,22.2,33.4,25,164,51,130,21,31,17
+UCF212,60,110,25.4,39.7,27,177,55,143,21,34,17

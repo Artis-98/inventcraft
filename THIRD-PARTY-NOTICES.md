@@ -73,6 +73,7 @@ texts are in `inventcraft/stdlib/LICENSES/`.
 | **cadbuildr fabrication** (cadbuildr) | DIN rail sizes | MIT |
 | **build123d** (its authors) | DIN rail sizes | Apache-2.0 |
 | **BOSL2** (Revar Desmera and contributors) | NEMA 34 and 42 stepper motor sizes | BSD-2-Clause |
+| **solidcraft-gear-kit** (Gear Kit contributors) | Timing pulley groove sizes | MIT |
 
 The tables are plain CSV files beside the program, so they can be read,
 changed or replaced like any other file. None of them was taken from a

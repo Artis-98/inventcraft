@@ -1,0 +1,52 @@
+# id: v-belt-pulley-iso-4183
+# name: V-Belt Pulley
+# standard: ISO 4183
+# category: Motion/Belt Drives
+# source: grooves and diameters: IS 3142:1993 tables 1 and 2, after ISO 4183:1989, https://law.resource.org/pub/in/bis/S01/is.3142.1993.pdf; the same in https://github.com/lorip01505/mechanical-handbook-ai commit 79439ba287e8cae70dfa87925dc5cf409e829404, MIT, and SPZ and SPA in https://github.com/cadbuildr/stdlib commit fd127fc28c21e8866e49024c73f4ee7990744545, MIT
+# typical: the groove's height over the pitch line and its depth under it are the least the standard allows; the bore's range and the most grooves are our own; hubs, webs, keyways and clamping bushes are in no part of it and are not drawn
+# keywords: V-belt wedge belt sheave vee belt wheel SPZ SPA SPB SPC narrow classical section Z A B C multi groove
+# licence: facts of a public standard, CC0-1.0
+# choose: section, dp
+# labels: section = Cross section, dp = Pitch diameter, grooves = Grooves, bore = Bore, od = Outside diameter
+# free: grooves 1 8 1
+# free: bore bore_least bore_most 0.5
+size,section,dp,od,lp,b,h,space,f,angle,bore_least,bore_most
+SPZ 71,SPZ,71,75,8.5,2,9,12,8,34,10,31
+SPZ 80,SPZ,80,84,8.5,2,9,12,8,34,10,37
+SPZ 90,SPZ,90,94,8.5,2,9,12,8,38,10,43
+SPZ 100,SPZ,100,104,8.5,2,9,12,8,38,10,49
+SPZ 112,SPZ,112,116,8.5,2,9,12,8,38,11,56
+SPZ 125,SPZ,125,129,8.5,2,9,12,8,38,13,64
+SPZ 140,SPZ,140,144,8.5,2,9,12,8,38,15,73
+SPZ 160,SPZ,160,164,8.5,2,9,12,8,38,17,85
+SPZ 180,SPZ,180,184,8.5,2,9,12,8,38,20,97
+SPZ 200,SPZ,200,204,8.5,2,9,12,8,38,22,109
+SPZ 250,SPZ,250,254,8.5,2,9,12,8,38,29,139
+SPZ 315,SPZ,315,319,8.5,2,9,12,8,38,37,178
+SPA 100,SPA,100,105.5,11,2.75,11,15,10,34,10,46
+SPA 112,SPA,112,117.5,11,2.75,11,15,10,34,11,54
+SPA 125,SPA,125,130.5,11,2.75,11,15,10,38,12,61
+SPA 140,SPA,140,145.5,11,2.75,11,15,10,38,14,70
+SPA 160,SPA,160,165.5,11,2.75,11,15,10,38,17,82
+SPA 180,SPA,180,185.5,11,2.75,11,15,10,38,19,94
+SPA 200,SPA,200,205.5,11,2.75,11,15,10,38,22,106
+SPA 224,SPA,224,229.5,11,2.75,11,15,10,38,25,121
+SPA 250,SPA,250,255.5,11,2.75,11,15,10,38,28,136
+SPA 280,SPA,280,285.5,11,2.75,11,15,10,38,32,154
+SPA 315,SPA,315,320.5,11,2.75,11,15,10,38,36,175
+SPA 400,SPA,400,405.5,11,2.75,11,15,10,38,47,226
+SPB 160,SPB,160,167,14,3.5,14,19,12.5,34,16,79
+SPB 180,SPB,180,187,14,3.5,14,19,12.5,34,19,91
+SPB 200,SPB,200,207,14,3.5,14,19,12.5,38,21,103
+SPB 224,SPB,224,231,14,3.5,14,19,12.5,38,24,117
+SPB 250,SPB,250,257,14,3.5,14,19,12.5,38,27,133
+SPB 280,SPB,280,287,14,3.5,14,19,12.5,38,31,151
+SPB 315,SPB,315,322,14,3.5,14,19,12.5,38,35,172
+SPB 355,SPB,355,362,14,3.5,14,19,12.5,38,40,196
+SPB 400,SPB,400,407,14,3.5,14,19,12.5,38,46,223
+SPC 224,SPC,224,233.6,19,4.8,19,25.5,17,34,23,111
+SPC 250,SPC,250,259.6,19,4.8,19,25.5,17,34,26,127
+SPC 280,SPC,280,289.6,19,4.8,19,25.5,17,34,30,145
+SPC 315,SPC,315,324.6,19,4.8,19,25.5,17,34,34,166
+SPC 355,SPC,355,364.6,19,4.8,19,25.5,17,38,39,190
+SPC 400,SPC,400,409.6,19,4.8,19,25.5,17,38,45,217
