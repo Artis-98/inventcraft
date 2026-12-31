@@ -193,6 +193,37 @@ class Leads(unittest.TestCase):
             self.assertEqual(len(report.cuts), 4)
             self.assertFalse(any(c.lead_in for c in report.cuts))
 
+    def exports(self, cam, lead, force=False):
+        cam.lead_length = str(lead)
+        result = []
+        for kind in ("gcode", "dxf"):
+            target = os.path.join(tempfile.mkdtemp(), "preview." + kind)
+            with patch("builtins.open", mock_open()) as writer:
+                self.assertEqual(len(cam.export_all(kind, target, force=force)), 1)
+                result.append(writer().write.call_args.args[0])
+        return result
+
+    def test_touching_knife(self):
+        for nested in (False, True):
+            with self.subTest(nested=nested):
+                cam = fixture()
+                self.assertTrue(cam.apply_process("Drag knife"))
+                if nested:
+                    cam.set_quantity(cam.parts[0], 6)
+                    cam.nest.gap = "0"
+                    cam.rebuild()
+                    cam.run_nest(2.)
+                else:
+                    other = plate(cam)
+                    cam.move_part(other.id, (230, 150))
+                cam.rebuild()
+                self.assertEqual(self.exports(cam, 0), self.exports(cam, 3))
+                report = cam.sheet_toolpath()
+                self.assertEqual(len(report.cuts), 6 if nested else 2)
+                for cut in report.cuts:
+                    self.assertTrue(any(cut.part_name in w and cut.label in w
+                                        and "zero kerf" in w for w in report.warnings))
+
     def test_refuse_before_any_write(self):
         cam = fixture(12)
         second = plate(cam)

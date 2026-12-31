@@ -582,6 +582,10 @@ def generate(jobs: Sequence[Job], tool: Tool, stock: Sheet,
                 if not cut.ok:
                     continue  # existing incomplete-cut rules govern force
                 name = "%s: %s (cut %d)" % (cut.part_name, cut.label or cut.key, cut.order)
+                if tool.radius == 0:
+                    report.warnings.append(
+                        "%s: lead omitted for zero kerf. Starting on the contour." % name)
+                    continue
                 if _safe_lead(cut, lead_length, tool.radius, stock, material):
                     actual = kernel.edge_length(cut.lead_in)
                     if actual < lead_length - 1e-7:
