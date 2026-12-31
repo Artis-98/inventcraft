@@ -174,15 +174,15 @@ for name, shape, rings in (
 
 
 
-def blind_prism(x, z):
+def blind_prism(x, z, sides=12):
     """The facing flats leave a web even at the smaller spacing."""
     from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeFace,
                                     BRepBuilderAPI_MakePolygon)
     from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
     from OCP.gp import gp_Pnt, gp_Vec
     ring = BRepBuilderAPI_MakePolygon()
-    for i in range(12):
-        a = (2 * i + 1) * math.pi / 12
+    for i in range(sides):
+        a = (2 * i + 1) * math.pi / sides
         ring.Add(gp_Pnt(x + 4 * math.cos(a), 10 + 4 * math.sin(a), z))
     ring.Close()
     return BRepPrimAPI_MakePrism(
@@ -222,6 +222,51 @@ for order in (ordinary + pair, pair[:1] + ordinary + pair[1:],
           and meshconvert._no_interference(result[0]))
 check("the warning counts the four retained rings", step.done == (4, 0, 4)
       and "4 round edge(s) kept" in step.summary(), step.done)
+
+
+plate = cut(kernel.box(40, 20, 10), blind_prism(10, 0), blind_prism(17.62, 4, 8))
+doc, step, before = imported(stl(plate, "octagon"))
+check("one new cylinder cannot cut an unchanged octagonal pocket",
+      "sure enough" in step.error and meshconvert._no_interference(doc.shape)
+      and abs(kernel.volume(doc.shape) - kernel.volume(before)) < 1e-9, step.done)
+
+
+def local_check_cost():
+    # Calibrate against the same conversion on this machine. Count faces
+    # too, so a fast machine cannot hide a return to a whole-body check.
+    import time
+    from unittest.mock import patch
+
+    shape = kernel.boolean(kernel.box(100, 60, 20),
+                           kernel.sphere(24, (28, 30, 20)), "join")
+    shape = cut(shape, cylinder(2, 20, 94, 4, 0), cylinder(2, 20, 94, 56, 0))
+    source = Document()
+    source.add_feature(F.ImportFeature(path=stl(shape, "remote", angle=.2)))
+    source.rebuild()
+    solid = kernel.explore(source.shape, kernel.TopAbs_SOLID)[0]
+    checked = []
+    original_check = meshconvert._no_interference
+
+    def measured(part):
+        count = len(kernel.faces(part))
+        start = time.process_time()
+        ok = original_check(part)
+        checked.append((count, time.process_time() - start))
+        return ok
+
+    with patch.object(meshconvert, "_no_interference", measured):
+        start = time.process_time()
+        _, made, _ = meshconvert.convert(solid)
+        elapsed = time.process_time() - start
+    cost = sum(t for _, t in checked)
+    largest = max((n for n, _ in checked), default=0)
+    check("distant sphere facets stay out of the round checks",
+          len(made) == 2 and largest < 20, (len(made), largest))
+    check("local checks take at most a quarter of the other work",
+          cost <= max(.15, .25 * (elapsed - cost)), (cost, elapsed))
+
+
+local_check_cost()
 
 
 def prism(sides):

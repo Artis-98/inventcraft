@@ -420,6 +420,36 @@ def _independent(body, rounds, sides):
             if not box.IsOut(boxes[j]) and not _no_interference(
                     kernel.compound(sides[i] + sides[j])):
                 bad.update((i, j))
+    # The original walls of a rejected round remain. If that blocks a
+    # neighbour, reconsider its walls in turn. Only new surfaces can
+    # introduce an intersection; never send the untouched mesh to OCC.
+    nearby = []
+    for i, r in enumerate(rounds):
+        if i not in bad:
+            nearby.append((i, {face for face, _, _ in r.ends}))
+    if not nearby:
+        return []
+    walls = {face: i for i, r in enumerate(rounds) for face in r.walls}
+    pending = []
+    for n, face in enumerate(body.faces):
+        box = _bounds([face], body.precision)
+        for i, ends in nearby:
+            if n in ends or boxes[i].IsOut(box) or walls.get(n) == i:
+                continue
+            pending.append((i, walls.get(n), face))
+    while pending:
+        deferred = []
+        before = len(bad)
+        for i, owner, face in pending:
+            if i in bad:
+                continue
+            if owner is not None and owner not in bad:
+                deferred.append((i, owner, face))
+            elif not _no_interference(kernel.compound(sides[i] + [face])):
+                bad.add(i)
+        if len(bad) == before:
+            break
+        pending = deferred
     return [i for i in range(len(rounds)) if i not in bad]
 
 
@@ -503,9 +533,8 @@ def _sound(solid, wanted: float) -> bool:
 
 
 def _no_interference(solid) -> bool:
-    # Opposite blind holes need not share a face. Two new cylinders can
-    # cross while the shell is closed and its signed volume still agrees
-    # with the sum of the two removals. Check each rebuilt subset too.
+    # Closed shells and signed volume alone cannot exclude intersections
+    # between opposite blind holes or a new cylinder and an old wall.
     from OCP.BOPAlgo import BOPAlgo_CheckerSI
     from OCP.TopTools import TopTools_ListOfShape
     args = TopTools_ListOfShape()
@@ -530,8 +559,7 @@ def _good(body: _Body, rounds: List[Round], volume: float):
         if body.precision:
             from OCP.ShapeFix import ShapeFix_ShapeTolerance
             ShapeFix_ShapeTolerance().LimitTolerance(made, body.precision, 0.)
-        if (_sound(made, volume + sum(r.gains for r in rounds))
-                and _no_interference(made)):
+        if _sound(made, volume + sum(r.gains for r in rounds)):
             return made, rounds
     except Exception:                                   # noqa: BLE001
         pass
