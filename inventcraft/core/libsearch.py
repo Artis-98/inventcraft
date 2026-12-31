@@ -297,6 +297,51 @@ def _within(value: float, bound: Tuple[float, float], loose: float) -> bool:
     return lo - 1e-6 <= value <= hi + 1e-6
 
 
+# which column of a part family a need is about, by its name or its label
+_ROLES = {"inner": ("bore", "shaft", "shaft diameter", "diameter",
+                    "rod thread"),
+          "outer": ("outside", "outside diameter", "body width",
+                    "body diameter", "tube diameter"),
+          "width": ("width",), "teeth": ("teeth",), "length": ("length",)}
+
+
+def _family_column(fam: Any, role: str) -> str:
+    """The column of a part family that says how big it is there."""
+    names = {c: (c.lower(), fam.label(c).lower())
+             for c in [f.name for f in fam.free] + fam.columns
+             if not c.startswith((tables.ON, tables.PROP))}
+    return next((c for word in _ROLES.get(role, ()) for c, said
+                 in names.items() if word in said), "")
+
+
+def _family_fits(fam: Any, row: Dict[str, Any], column: str, role: str,
+                 bound: Tuple[float, float], values: Dict[str, float]
+                 ) -> bool:
+    """Whether a size does what is needed of one column; a free value is
+    set to it."""
+    free = next((f for f in fam.free if f.name == column), None)
+    if free is not None:
+        least, most = free.limits(row)
+        if bound[0] > most + 1e-6 or bound[1] < least - 1e-6:
+            return False
+        if column not in values and bound[0] > least:
+            values[column] = min(most, least + free.step * math.ceil(
+                (bound[0] - least) / free.step - 1e-9)) \
+                if free.step else bound[0]
+        return True
+    value = row.get(column)
+    if isinstance(value, str):          # a thread, M10x1.25, or 17 to 22
+        m = re.fullmatch(r"\D*?%s\s*(?:to|-)\s*%s\D*" % (_NUM, _NUM),
+                         value.lower())
+        if m:
+            return _num(m.group(1)) <= bound[1] + 1e-6 \
+                and _num(m.group(2)) >= bound[0] - 1e-6
+        m = re.match("m" + _NUM, value.lower())
+        value = _num(m.group(1)) if m else None
+    return isinstance(value, float) \
+        and _within(value, bound, 0.05 if role == "inner" else 0.0)
+
+
 def _family_hits(text: str, want: Want) -> List[Hit]:
     """The sizes of part families that the words ask for: an order number
     by itself, or the family by a word of its name with the values of its
@@ -337,10 +382,27 @@ def _family_hits(text: str, want: Want) -> List[Hit]:
             if m:
                 asked[column] = _num(m.group(1))
         frees = {f.name: f for f in fam.free}
+        # "for a 25 mm shaft under 50 OD", as of any other part; what is
+        # asked of a column by its name is settled there
+        needs = {role: (bound, _family_column(fam, role))
+                 for role, bound in want.limits.items()}
+        long = _family_column(fam, "length")
+        if want.length and long in frees:
+            needs["length"] = (want.length, long)
+        if not ordered and any(not column and role != "width" for
+                               role, (_b, column) in needs.items()):
+            continue
+        # another kind of part than the one asked for comes after it, and
+        # a word that is only one to find it by does not lift it
+        title = set(re.findall(r"\w+", ("%s %s" % (fam.name, fam.id)).lower()))
+        score_named = 10.0 * len(named) if not want.kinds else 10.0 * sum(
+            any(v.startswith(w) for v in title) for w in named) - 3.0
         for row in fam.rows:
             if ordered and row["size"] not in ordered:
                 continue
             if any(k in row and k not in frees and row[k] != v
+                   and not (isinstance(row[k], str) and _family_fits(
+                       fam, row, k, "", (v, v), {}))
                    for k, v in asked.items()):
                 continue
             values, fits, why = {}, True, []
@@ -354,10 +416,15 @@ def _family_hits(text: str, want: Want) -> List[Hit]:
                             (value - least) / free.step - 1e-9))
                     fits = fits and least <= value <= most
                     values[free.name] = value
+            if not ordered and not all(
+                    _family_fits(fam, row, column, role, bound, values)
+                    for role, (bound, column) in needs.items()
+                    if column and column not in asked):
+                continue
             if not fits:
                 continue
-            score = 10.0 * len(named) + (100.0 if ordered else 0.0) \
-                + 5.0 * len(asked)
+            score = score_named + (100.0 if ordered else 0.0) \
+                + (0.0 if want.kinds else 5.0 * len(asked))
             for column in fam.choices():
                 value = row.get(column)
                 if isinstance(value, str) and column != "size":
@@ -366,8 +433,10 @@ def _family_hits(text: str, want: Want) -> List[Hit]:
                     why.append("%s %s" % (column, value))
                 elif column in asked:
                     why.append("%s %g" % (column, value))
-            if _names(bare, str(row["size"])) \
-                    or str(row["size"]).lower() in tokens:
+            # "25 mm" said of the shaft does not name the size again
+            if not (want.kinds and needs) and (
+                    _names(bare, str(row["size"]))
+                    or str(row["size"]).lower() in tokens):
                 score += 5.0
             if ordered:
                 why.insert(0, "%s %s" % (order[len(tables.PROP):],
