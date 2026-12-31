@@ -630,8 +630,16 @@ def file(fam: PartFamily, part_path: str, folder: str) -> PartFamily:
             == os.path.normcase(os.path.abspath(b))
 
     before = beside(part)
-    if before is None and not same(part_path, part) \
-            and (os.path.exists(part) or os.path.exists(table)):
+    # A neighbouring inventory CSV may even start with "size". Parsing
+    # supplies a fallback ID, so require the ID actually written by file().
+    if os.path.exists(table):
+        with open(table, encoding="utf-8-sig", errors="replace") as stream:
+            identified = before is not None and any(
+                line.strip() == "# id: " + before.id for line in stream)
+        if not identified:
+            raise ValueError("There is another %s.csv in that folder already. "
+                             "Give the family another name." % stem)
+    if before is None and not same(part_path, part) and os.path.exists(part):
         raise ValueError("There is another %s in that folder already. Give "
                          "the family another name." % stem)
     if before is not None and fam.id != before.id:
