@@ -7,6 +7,7 @@
 # keywords: key keyway feather shaft hub DIN 6885 BS 4235
 # licence: facts of a public standard, CC0-1.0
 # choose: form, section
+# labels: form = Form, section = Cross section, L = Length, b = Width, h = Height, t1 = Depth in shaft, t2 = Depth in hub
 # free: L L_least L_most 1
 size,form,section,shaft,b,h,t1,t2,L_least,L_most,on:Round Ends,on:Square Ends
 A 2x2,A round ends,2x2,6 to 8,2,2,1.2,1,6,20,1,0

@@ -4,15 +4,14 @@
 # category: Motion/Motors
 # source: feet and flanges: IEC 60072-1:2022 tables 1 and 2 in the free sample https://cdn.standards.iteh.ai/samples/104321/8d1e44b286384bae9a9257f9d87f7f2b/IEC-60072-1-2022.pdf, the same in IS 1231:1974 and IS 2223:1983, https://law.resource.org/pub/in/bis/S05/is.1231.1974.pdf and is.2223.1983.pdf beside it (also the shaft ends and which flange a frame has); shaft ends of 63 to 132 the same in cad-parts, https://github.com/liwuzhan/cad-parts commit e65285e5a7c6347cb94e4a674b84abc637f2d3ab, MIT
 # typical: body diameter and length vary by maker and are in no standard; from cad-parts for 63 to 132, our own for 56 and 160
-# one source: shaft ends of 56 and 160 and the flange of 160: IS 1231 and IS 2223 alone
+# one source: shaft ends of 56 and 160 and the flange of 160: IS 1231 and IS 2223 alone; 56 with a flange is left out, the sources differ
 # keywords: electric motor drive induction asynchronous three phase IEC frame B3 B5 B14 B35 foot flange face
 # licence: facts of public standards; body sizes MIT, MIT cad-parts.txt
 # choose: frame, mounting
+# labels: frame = Frame size, mounting = Mounting, L = Body length, H = Axis height, D = Shaft diameter, E = Shaft length, body = Body diameter
 # free: L L_least L_most 1
 size,frame,mounting,flange,H,A,B,C,K,D,E,M,N,S,thread,T,front,thick,deep,neck,body,L_least,L_most,on:Spigot,on:Flange Holes,on:Feet,on:Pedestal,on:Foot Holes
 56 B3,56,B3 foot,,56,90,71,36,5.8,9,20,115,95,10,,3,92,10,10,88,108,140,260,0,0,1,1,1
-56 B5,56,B5 flange,FF115,56,90,71,36,5.8,9,20,115,95,10,,3,140,9,9,85,108,140,260,1,1,0,0,0
-56 B35,56,B35 foot and flange,FF115,56,90,71,36,5.8,9,20,115,95,10,,3,140,9,9,85,108,140,260,1,1,1,1,1
 56 B14,56,B14 face,FT65,56,90,71,36,5.8,9,20,65,50,4.2,M5,2.5,80,10,10,76,108,140,260,1,1,0,0,0
 63 B3,63,B3 foot,,63,100,80,40,7,11,23,115,95,10,,3,102,10,10,98,120,160,280,0,0,1,1,1
 63 B5,63,B5 flange,FF115,63,100,80,40,7,11,23,115,95,10,,3,140,9,9,85,120,160,280,1,1,0,0,0

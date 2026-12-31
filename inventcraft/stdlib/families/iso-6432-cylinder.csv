@@ -6,6 +6,7 @@
 # licence: MIT
 # keywords: pneumatic air cylinder actuator piston mini round small
 # choose: bore
+# labels: bore = Bore, stroke = Stroke, extension = Extension, rod = Rod diameter, tube = Tube diameter, pin = Pin diameter, eye_width = Eye width
 # free: stroke 5 500 1
 # free: extension 0 500
 size,bore,rod,rod_thread,thread,thread_length,nose_thread,nose,nose_length,rod_out,pin_to_rod,pin,eye_width,pin_to_cap,tube,head,head_length,port_thread,port

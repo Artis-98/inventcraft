@@ -6,6 +6,7 @@
 # licence: MIT
 # keywords: fork head yoke pin rod end cylinder pneumatic AP2
 # choose: rod_thread
+# labels: rod_thread = Rod thread, pin = Pin diameter, gap = Gap, width = Width, pin_height = Pin height
 size,rod_thread,thread,tap,pin,gap,width,pin_height,slot
 M10x1.25,M10x1.25,10,8.75,10,10,20,40,20
 M12x1.25,M12x1.25,12,10.75,12,12,24,48,24

@@ -6,6 +6,7 @@
 # licence: Apache-2.0
 # keywords: top hat rail TH35 TS35 IEC 60715 terminal cabinet mounting
 # choose: profile, slots
+# labels: profile = Profile, slots = Slots, length = Length, width = Width, height = Height
 # free: length 20 2000
 size,profile,slots,width,height,hat,wall,slot_width,slot_length,pitch,on:Slot,on:Slots
 TH 35-7.5,TH 35-7.5,none,35,7.5,27,1,5.2,15,25,0,0

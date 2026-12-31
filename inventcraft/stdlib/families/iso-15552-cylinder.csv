@@ -6,6 +6,7 @@
 # licence: MIT
 # keywords: pneumatic air cylinder actuator piston profile tie rod ISO 6431 VDMA 24562
 # choose: bore
+# labels: bore = Bore, stroke = Stroke, extension = Extension, rod = Rod diameter, square = Body width, spacing = Hole spacing, length = Length without stroke
 # free: stroke 5 1250 1
 # free: extension 0 1250
 size,bore,square,spacing,mount_thread,tap,tap_depth,length,rod,rod_out,pilot,pilot_front,pilot_rear,nose_out,rod_thread,thread,thread_length,port_thread,port,port_in

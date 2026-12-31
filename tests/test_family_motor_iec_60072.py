@@ -3,8 +3,8 @@ from family_checks_first import (box, check, close, done, ends, holes, made,
                                  refused, rounds, same, shipped)
 
 fam = shipped("motor-iec-60072")
-check("12 frames, 10 with four mountings and 2 with three",
-      len(fam.rows) == 46, len(fam.rows))
+check("12 frames, 9 with four mountings, 2 with three and 56 with two",
+      len(fam.rows) == 44, len(fam.rows))
 for row in fam.rows:
     size = row["size"]
     h, d, e = row["H"], row["D"], row["E"]

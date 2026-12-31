@@ -1,10 +1,15 @@
 """Every sprocket of the library, built and measured on its solid."""
+# shards: 4
+import os
+
 from family_checks_first import (box, check, close, done, ends, holes, made,
                                  math, refused, rounds, shipped)
 
 fam = shipped("sprocket-iso-606")
 check("6 chains, 21 numbers of teeth", len(fam.rows) == 126, len(fam.rows))
-for row in fam.rows:
+# run in parts by run.py, each its own share of the wheels
+part, parts = map(int, os.environ.get("INVENTCRAFT_SHARD", "0/1").split("/"))
+for row in fam.rows[part::parts]:
     size, z, p, d1 = row["size"], int(row["teeth"]), row["p"], row["d1"]
     # the pitch circle from the chain alone: z chords of a pitch each
     pitch = p / math.sin(math.pi / z)

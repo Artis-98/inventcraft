@@ -7,6 +7,7 @@
 # keywords: linear bushing ball bushing shaft guide LM UU
 # licence: BSD-2-Clause, BSD-2-Clause BOSL2.txt
 # choose: d
+# labels: d = Shaft diameter, D = Outside diameter, L = Length
 size,d,D,L
 13 mm,13,23,32
 16 mm,16,28,37

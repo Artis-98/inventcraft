@@ -7,6 +7,7 @@
 # keywords: roller chain wheel gear plate wheel simplex 05B 06B 08B 10B 12B 16B
 # licence: facts of a public standard, CC0-1.0
 # choose: chain, teeth
+# labels: chain = Chain, teeth = Teeth, bore = Bore, p = Pitch, d1 = Roller diameter, b1 = Inner width
 # free: bore bore_least bore_most 0.5
 size,chain,teeth,z,p,d1,b1,share,bore_least,bore_most
 05B x 11,05B,11,11,8,5,3,0.93,6,13

@@ -6,6 +6,7 @@
 # licence: MIT
 # keywords: angle bracket mounting pneumatic MS1
 # choose: bore
+# labels: bore = Bore, axis_height = Axis height, thickness = Thickness, foot_spacing = Hole spacing, foot_hole = Hole diameter
 size,bore,square,spacing,screw_hole,pilot,axis_height,thickness,foot_spacing,foot_offset,foot_hole
 32,32,45,32.5,6.6,30,32,4,32,24,7
 40,40,54,38,6.6,35,36,4,36,28,9

@@ -6,6 +6,7 @@
 # licence: MIT
 # keywords: rod end heim joint ball spherical bearing cylinder pneumatic AP6
 # choose: rod_thread
+# labels: rod_thread = Rod thread, bore = Bore, width = Width, eye_height = Pin height
 size,rod_thread,thread,tap,tap_depth,bore,width,eye_height
 M10x1.25,M10x1.25,10,8.75,20,10,14,43
 M12x1.25,M12x1.25,12,10.75,22,12,16,50

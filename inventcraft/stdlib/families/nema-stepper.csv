@@ -6,6 +6,7 @@
 # licence: BSD-2-Clause
 # keywords: stepping motor NEMA 34 NEMA 42 CNC drive
 # choose: frame
+# labels: frame = Frame size, body_length = Body length, shaft_length = Shaft length, square = Body width, spacing = Hole spacing, hole = Hole diameter, shaft = Shaft diameter, pilot = Spigot diameter
 # free: body_length 40 300
 # free: shaft_length 10 120
 size,frame,square,pilot_height,pilot,spacing,hole,hole_depth,shaft

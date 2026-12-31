@@ -6,6 +6,7 @@
 # licence: MIT
 # keywords: pneumatic air cylinder actuator piston compact short stroke
 # choose: bore
+# labels: bore = Bore, stroke = Stroke, extension = Extension, rod = Rod diameter, square = Body width, spacing = Hole spacing, length = Length without stroke
 # free: stroke 5 500 1
 # free: extension 0 500
 size,bore,square,spacing,mount_thread,tap,tap_depth,length,rod,rod_out,rod_thread,thread,thread_length,port_thread,port,port_in

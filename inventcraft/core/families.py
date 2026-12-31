@@ -16,6 +16,11 @@ words to find it by), and
                                  the least and the most of each size; one
                                  line per value
 
+    # labels: L = Body length     what a column is called on screen, parted by
+                                 commas.  With any at all, only the
+                                 columns that have one are shown as
+                                 dimensions when the part is picked
+
 and then a header and the rows.  The first column is ``size``, a name no
 other row has.  Every other column is one of
 
@@ -83,6 +88,7 @@ class PartFamily:
     path: str = ""                  # the table's file
     keywords: str = ""
     own: bool = False               # in one of the user's library folders
+    labels: Dict[str, str] = field(default_factory=dict)
 
     @property
     def backbone(self) -> str:
@@ -112,6 +118,23 @@ class PartFamily:
         return [c for c in self.columns
                 if not c.startswith((ON, PROP)) and self.rows
                 and all(isinstance(r.get(c), float) for r in self.rows)]
+
+    def label(self, column: str) -> str:
+        """What a column is called: rail_length is Rail length."""
+        if column in self.labels:
+            return self.labels[column]
+        if column == PROP + "Stock Number":
+            return "Order number"
+        text = column.split(":", 1)[-1].replace("_", " ").strip()
+        return text[:1].upper() + text[1:]
+
+    def dimensions(self) -> List[str]:
+        """The numbers to show of a size: not what is picked or typed, nor
+        what only says how far that may go."""
+        used = set(self.choices()) | {f.name for f in self.free} | {
+            v for f in self.free for v in (f.least, f.most)}
+        return [c for c in self.numbers() if c not in used
+                and (not self.labels or c in self.labels)]
 
     def choices(self) -> List[str]:
         """The columns to pick by: the ones the table names, and the size
@@ -185,7 +208,11 @@ def parse(text: str, name: str = "table") -> PartFamily:
                       meta.get("standard", ""), meta.get("category", ""),
                       meta.get("source", ""), meta.get("licence", ""),
                       choose, free, header[1:], rows,
-                      keywords=meta.get("keywords", ""))
+                      keywords=meta.get("keywords", ""),
+                      labels={k.strip(): v.strip() for k, eq, v in (
+                          part.partition("=") for part in
+                          meta.get("labels", "").split(",")) if eq
+                          and v.strip()})
 
 
 def _cell(column: str, text: str) -> Any:
@@ -225,6 +252,9 @@ def table_text(fam: PartFamily) -> str:
         if getattr(fam, key):
             out.write("# %s: %s\n" % (key, getattr(fam, key)))
     out.write("# choose: %s\n" % ", ".join(fam.choose or ["size"]))
+    if fam.labels:
+        out.write("# labels: %s\n" % ", ".join(
+            "%s = %s" % kv for kv in fam.labels.items()))
     for free in fam.free:
         out.write("# free: %s %s %s%s\n" % (
             free.name, _text(free.least), _text(free.most),

@@ -6,6 +6,7 @@
 # licence: MIT
 # keywords: swivel mounting pin pneumatic MP2
 # choose: bore
+# labels: bore = Bore, pin = Pin diameter, gap = Gap, reach = Pin height, width = Width
 size,bore,square,spacing,screw_hole,pilot,thickness,pin,gap,reach,width
 32,32,45,32.5,6.6,30,10,10,26,22,45
 40,40,54,38,6.6,35,10,12,28,25,52

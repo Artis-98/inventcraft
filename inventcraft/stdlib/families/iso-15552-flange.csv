@@ -6,6 +6,7 @@
 # licence: MIT
 # keywords: plate mounting pneumatic MF1 MF2
 # choose: bore
+# labels: bore = Bore, width = Width, square = Height, thickness = Thickness, flange_spacing = Hole spacing, flange_hole = Hole diameter
 size,bore,square,spacing,screw_hole,pilot,width,thickness,flange_spacing,flange_spacing_2,flange_hole
 32,32,45,32.5,6.6,30,80,10,64,32,7
 40,40,54,38,6.6,35,90,10,72,36,9

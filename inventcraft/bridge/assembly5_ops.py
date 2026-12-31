@@ -1150,6 +1150,8 @@ def _family_info(fam, choose, offset: int, limit: int) -> Dict[str, Any]:
         "free": [{"name": f.name, "least": f.least, "most": f.most,
                   "step": f.step} for f in fam.free],
         "total": len(rows), "sizes": page}
+    if fam.labels:
+        out["labels"] = fam.labels
     if fam.standard:
         out["standard"] = fam.standard
     if fam.order_column():

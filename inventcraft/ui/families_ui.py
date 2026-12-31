@@ -11,6 +11,7 @@ from __future__ import annotations
 import csv
 import math
 import os
+import re
 import shutil
 import tempfile
 from typing import Any, Dict, List, Optional
@@ -20,7 +21,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..core import families as tables
 from ..core import standard_parts as sp
-from . import cadform, icons
+from . import cadform, i18n, icons
 from .theme import C, qcolor
 from .widgets import FormRows
 
@@ -197,8 +198,8 @@ class FamilyDialog(QtWidgets.QDialog):
         layout.setContentsMargins(12, 12, 12, 10)
         layout.setSpacing(9)
         layout.addLayout(cadform.heading(
-            fam.name if not fam.standard or fam.standard in fam.name
-            else "%s, %s" % (fam.name, fam.standard), "library",
+            i18n.tr(fam.name) if not fam.standard or fam.standard in fam.name
+            else "%s, %s" % (i18n.tr(fam.name), fam.standard), "library",
             "Each list offers only what goes with the ones above it."))
         middle = QtWidgets.QHBoxLayout()
         middle.setSpacing(12)
@@ -213,22 +214,22 @@ class FamilyDialog(QtWidgets.QDialog):
         self.lists: Dict[str, QtWidgets.QComboBox] = {}
         for column in self.columns:
             box = QtWidgets.QComboBox()
-            box.setAccessibleName(words(column))
+            box.setAccessibleName(fam.label(column))
             box.currentIndexChanged.connect(
                 lambda _i, c=column: self._chose(c))
-            self.lists[column] = self.form.add(words(column), box)
+            self.lists[column] = self.form.add(fam.label(column), box)
         self.frees: Dict[str, QtWidgets.QDoubleSpinBox] = {}
         self.limits: Dict[str, QtWidgets.QLabel] = {}
         for free in fam.free:
             box = QtWidgets.QDoubleSpinBox()
             box.setKeyboardTracking(False)
-            box.setAccessibleName(words(free.name))
+            box.setAccessibleName(fam.label(free.name))
             box.setDecimals(self._decimals(free.step))
             box.setSingleStep(free.step or 1.0)
             box.editingFinished.connect(
                 lambda f=free: self._to_step(f))
             box.valueChanged.connect(lambda _v: self._later())
-            self.frees[free.name] = self.form.add(words(free.name), box)
+            self.frees[free.name] = self.form.add(fam.label(free.name), box)
             note = QtWidgets.QLabel("")
             note.setProperty("hint", True)
             self.limits[free.name] = self.form.add(" ", note)
@@ -239,11 +240,10 @@ class FamilyDialog(QtWidgets.QDialog):
                 QtCore.Qt.TextSelectableByMouse)
             self.order.setStyleSheet("font-weight: 600;")
             self.form.add("Order number", self.order)
-        shown = [c for c in fam.numbers() if c not in self.columns
-                 and c not in self.frees and not any(
-                     c in (f.least, f.most) for f in fam.free)]
+        shown = fam.dimensions()
         self.sizes = QtWidgets.QTableWidget(len(shown), 2)
-        self.sizes.setHorizontalHeaderLabels(["Dimension", "mm or deg"])
+        self.sizes.setHorizontalHeaderLabels(
+            [i18n.tr("Dimension"), i18n.tr("mm or deg")])
         self.sizes.verticalHeader().setVisible(False)
         self.sizes.horizontalHeader().setStretchLastSection(True)
         self.sizes.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
@@ -252,19 +252,22 @@ class FamilyDialog(QtWidgets.QDialog):
         self._shown = shown
         for r, column in enumerate(shown):
             self.sizes.setItem(r, 0, QtWidgets.QTableWidgetItem(
-                words(column)))
+                i18n.tr(fam.label(column))))
             self.sizes.setItem(r, 1, QtWidgets.QTableWidgetItem(""))
+        self.sizes.resizeColumnToContents(0)
         side.addWidget(self.sizes, 1)
         self.sizes.setVisible(bool(shown))
         if not shown:
             side.addStretch(1)
         if fam.source:
-            note = QtWidgets.QLabel("From %s%s." % (
-                fam.source.split(",")[0],
-                ", " + fam.licence if fam.licence else ""))
+            # where the numbers are from, short; all of it on hovering
+            short = re.split(r"[,:]?\s*https?:", fam.source)[0]
+            note = QtWidgets.QLabel("Source: %s" % (
+                short if len(short) <= 60
+                else short[:60].rsplit(" ", 1)[0].rstrip(",:") + "..."))
             note.setStyleSheet("color: %s;" % C.text_dim)
             note.setWordWrap(True)
-            note.setToolTip(fam.source)
+            note.setToolTip("%s\n%s" % (fam.source, fam.licence))
             side.addWidget(note)
         self.preview = FamilyPreview()
         middle.addWidget(self.preview, 1)

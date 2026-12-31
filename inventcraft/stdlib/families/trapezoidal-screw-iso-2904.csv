@@ -7,6 +7,7 @@
 # keywords: trapezoidal lead screw spindle Tr acme jack vice
 # licence: facts of a public standard, CC0-1.0
 # choose: d, pitch
+# labels: d = Diameter, pitch = Pitch, L = Length, core = Core diameter
 # free: L L_least L_most 1
 size,d,pitch,pitch_d,core,prop:Lead,L_least,L_most
 Tr14x2,14,2,13,11.5,2,56,3000

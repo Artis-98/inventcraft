@@ -41,6 +41,8 @@ FLANGES = {
     300: (250, 350, 18.5, "M16", 14.0, 5, 13),
 }
 # which flange a frame has: with free holes (B5), with tapped ones (B14)
+# 56 with free holes: IS 1231 gives it 115, everyday practice 100, and no
+# second open source settles it, so it is left out
 ON_FRAME = {"56": (115, 65), "63": (115, 75), "71": (130, 85),
             "80": (165, 100), "90S": (165, 115), "90L": (165, 115),
             "100L": (215, 130), "112M": (215, 130), "132S": (265, 165),
@@ -133,6 +135,8 @@ def rows():
                     row.update(flange="FF%d" % number, thick=thick,
                                deep=thick, neck=min(neck, int(
                                    number - 3 * free)))
+            if frame == "56" and number == 115:
+                continue
             yield [row.get(c, "") for c in COLUMNS]
 
 
@@ -160,7 +164,8 @@ if __name__ == "__main__":
         ("typical", "body diameter and length vary by maker and are in no "
          "standard; from cad-parts for 63 to 132, our own for 56 and 160"),
         ("one source", "shaft ends of 56 and 160 and the flange of 160: "
-         "IS 1231 and IS 2223 alone"),
+         "IS 1231 and IS 2223 alone; 56 with a flange is left out, the "
+         "sources differ"),
         ("keywords", "electric motor drive induction asynchronous three "
          "phase IEC frame B3 B5 B14 B35 foot flange face"),
         ("licence", "facts of public standards; body sizes MIT, "

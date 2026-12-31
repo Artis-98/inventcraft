@@ -329,7 +329,9 @@ def _family_hits(text: str, want: Want) -> List[Hit]:
         for column in [f.name for f in fam.free] + fam.columns:
             if column.startswith((tables.ON, tables.PROP)):
                 continue
-            name = re.escape(column.lower())
+            # by its label, "body length 200", or by the column's own name
+            name = "(?:%s)" % "|".join(re.escape(n.lower()) for n in {
+                column, fam.label(column)})
             m = re.search(r"\b%s\s*(?:of\s*)?%s" % (name, _NUM), low) \
                 or re.search(r"%s%s\s*%s\b" % (_NUM, _UNIT, name), low)
             if m:
