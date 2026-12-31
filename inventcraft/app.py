@@ -421,6 +421,10 @@ def opens(path: str) -> bool:
 def main(argv=None) -> int:
     argv = list(sys.argv if argv is None else argv)
 
+    # before anything reads a setting
+    from .core import portable
+    portable.use()
+
     if "--check" in argv:
         # a folder rebuilt and self checked without a window (batch.py)
         from . import batch

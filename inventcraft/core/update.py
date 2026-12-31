@@ -489,6 +489,9 @@ def plan_for(manifest: Dict, target: str, version: str = "",
 
 def _keep(relative: str) -> bool:
     """Whether a file that is not in the manifest should be left alone."""
+    from .portable import FOLDER
+    if relative.lower().startswith(FOLDER + "/"):
+        return True             # the user's own, in a portable copy
     name = relative.rsplit("/", 1)[-1].lower()
     return any(name.startswith(prefix) for prefix in KEEP_ALWAYS)
 

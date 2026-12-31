@@ -267,14 +267,10 @@ def register(exe: str = "", folder: str = "",
 
 
 def has_uninstaller() -> bool:
-    """Inno Setup leaves an uninstaller beside the executable, even in a custom folder."""
-    folder = os.path.dirname(os.path.abspath(sys.executable))
-    try:
-        return any(name.lower().startswith("unins") and name.lower().endswith(".exe")
-                   and os.path.isfile(os.path.join(folder, name))
-                   for name in os.listdir(folder))
-    except OSError:
-        return False
+    """Whether this copy was installed, not unpacked (core/portable.py)."""
+    from ..core import portable
+    return portable.installed(
+        os.path.dirname(os.path.abspath(sys.executable)))
 
 
 def register_if_installed() -> int:
