@@ -137,7 +137,7 @@ fixes and `one source` what could not be checked in a second place.
   (<https://law.resource.org/pub/in/bis/S05/>), which also have the feet and
   flanges. Body diameter and length are in no standard: typical ones from
   **cad-parts** by Liwuzhan, <https://github.com/liwuzhan/cad-parts>, commit
-  `e65285e`, MIT (`LICENSES/cad-parts-LICENSE.txt`).
+  `e65285e`, MIT (`LICENSES/MIT cad-parts.txt`).
 * **Roller chain sprockets** (`sprocket-iso-606`): chain sizes, tooth form
   and rim from ISO 606:1982, printed as IS 2403:1991
   (<https://law.resource.org/pub/in/bis/S01/is.2403.1991.pdf>), checked
@@ -149,7 +149,7 @@ fixes and `one source` what could not be checked in a second place.
   commit `27da3e2`.
 * **Large linear ball bearings** (`linear-ball-bearing`): **BOSL2** by Revar
   Desmera and its contributors, <https://github.com/BelfrySCAD/BOSL2>, commit
-  `e3d3317`, BSD-2-Clause (`LICENSES/BOSL2-LICENSE.txt`), its only source.
+  `e3d3317`, BSD-2-Clause (`LICENSES/BSD-2-Clause BOSL2.txt`), its only source.
 * **Parallel keys** (`parallel-key-iso-773`): IS 2048:1983
   (<https://law.resource.org/pub/in/bis/S01/is.2048.1983.pdf>), the same as
   BS 4235-1 at <https://roymech.org/Useful_Tables/Keyways/keyways.html>.

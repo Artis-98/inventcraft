@@ -6,7 +6,7 @@
 # typical: body diameter and length vary by maker and are in no standard; from cad-parts for 63 to 132, our own for 56 and 160
 # one source: shaft ends of 56 and 160 and the flange of 160: IS 1231 and IS 2223 alone
 # keywords: electric motor drive induction asynchronous three phase IEC frame B3 B5 B14 B35 foot flange face
-# licence: facts of public standards; body sizes MIT, cad-parts-LICENSE.txt
+# licence: facts of public standards; body sizes MIT, MIT cad-parts.txt
 # choose: frame, mounting
 # free: L L_least L_most 1
 size,frame,mounting,flange,H,A,B,C,K,D,E,M,N,S,thread,T,front,thick,deep,neck,body,L_least,L_most,on:Spigot,on:Flange Holes,on:Feet,on:Pedestal,on:Foot Holes

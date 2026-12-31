@@ -164,7 +164,7 @@ if __name__ == "__main__":
         ("keywords", "electric motor drive induction asynchronous three "
          "phase IEC frame B3 B5 B14 B35 foot flange face"),
         ("licence", "facts of public standards; body sizes MIT, "
-         "cad-parts-LICENSE.txt"),
+         "MIT cad-parts.txt"),
         ("choose", "frame, mounting"),
         ("free", "L L_least L_most 1"),
     ], COLUMNS[1:], list(rows()))

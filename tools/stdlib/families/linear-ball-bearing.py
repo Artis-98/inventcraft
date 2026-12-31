@@ -41,7 +41,7 @@ if __name__ == "__main__":
         ("one source", "every size rests on BOSL2 alone; the European series "
          "has other outside sizes"),
         ("keywords", "linear bushing ball bushing shaft guide LM UU"),
-        ("licence", "BSD-2-Clause, BOSL2-LICENSE.txt"),
+        ("licence", "BSD-2-Clause, BSD-2-Clause BOSL2.txt"),
         ("choose", "d"),
     ], ["d", "D", "L"], [["%d mm" % d, d, D, L]
                          for d, (D, L) in SIZES.items()])
