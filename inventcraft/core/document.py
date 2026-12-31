@@ -9,9 +9,11 @@ should still show you the other twelve features, not a blank screen.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import time
+import dataclasses
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -162,14 +164,32 @@ def _reads(feature: Feature, scope: Dict[str, float],
     """The parameters a feature's build reads, by name."""
     if isinstance(feature, CodeFeature):
         return sorted(scope)
-    found = set()
-    for text in _strings(feature.to_dict() if data is None else data):
-        if len(text) > 200 or not text.strip():
-            continue
-        for name in referenced_names(text):
-            if name in scope:
-                found.add(name)
-    return sorted(found)
+    return [name for name in _named(feature.to_dict() if data is None
+                                    else data) if name in scope]
+
+
+def _named(data: Dict[str, Any], text: str = "") -> Tuple[str, ...]:
+    """Every name in a feature's expressions, sorted.
+
+    Every feature is asked on every rebuild and hardly any has changed, so
+    the answer is kept by the definition's text, which settles it."""
+    key = hashlib.blake2b((text or json.dumps(
+        data, sort_keys=True, default=str)).encode("utf-8", "replace"),
+        digest_size=16).digest()
+    held = _NAMED.get(key)
+    if held is None:
+        found = set()
+        for item in _strings(data):
+            if len(item) <= 200 and item.strip():
+                found.update(referenced_names(item))
+        held = tuple(sorted(found))
+        if len(_NAMED) >= 20000:
+            _NAMED.clear()
+        _NAMED[key] = held
+    return held
+
+
+_NAMED: Dict[bytes, Tuple[str, ...]] = {}
 
 
 def _definition(feature: Feature, scope: Dict[str, float],
@@ -183,7 +203,9 @@ def _definition(feature: Feature, scope: Dict[str, float],
     data = feature.to_dict()
     if isinstance(feature, SketchFeature):
         data.pop("names", None)     # what an agent calls things builds nothing
-    names = _reads(feature, scope, data)
+    text = json.dumps(data, sort_keys=True, default=str)
+    names = sorted(scope) if isinstance(feature, CodeFeature) else \
+        [name for name in _named(data, text) if name in scope]
     values = [(name, scope.get(name)) for name in names]
     extra: Any = None
     if isinstance(feature, ImportFeature) and feature.path:
@@ -207,8 +229,7 @@ def _definition(feature: Feature, scope: Dict[str, float],
         # a body 0.6.9 kept in the file is not taken as it is: it would
         # come without the word that its wall or fit was built differently
         extra = "compared with an older wall"
-    return json.dumps(data, sort_keys=True, default=str) + repr(values) + \
-        repr(extra)
+    return text + repr(values) + repr(extra)
 
 
 # A finished part's results kept on disk, so it opens without building.
@@ -2340,6 +2361,17 @@ class Document:
         name = self.body_appearances.get(body)
         return materials.library().carried(name, self.own_looks) \
             if name else None
+
+    def look_of(self, body: str):
+        """What a solid is drawn with: its own appearance, else the
+        part's, in the solid's own colour where it has one."""
+        own = self.appearance_of(body)
+        if own is not None:
+            return own
+        whole = self.material_appearance
+        colour = self.body_colours.get(body)
+        return whole if not colour else dataclasses.replace(
+            whole, colour=colour, texture="")
 
     def coloured_bodies(self):
         """(name, shape, colour) for every visible solid, for the coloured

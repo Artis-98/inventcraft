@@ -1110,8 +1110,8 @@ Code feature: {"op":"code","name":"Posts","operation":"join","source":
     the saved file.
 Every expression field takes "comments":{"distance":"why it is this"}.
 
-The result warns ("lint") when one number keeps appearing: make it a
-parameter so a person can change the model in one place.
+The result warns ("lint") when one number keeps appearing in several ops:
+make it a parameter so a person can change the model in one place.
 
 Example, a 120 x 80 x 10 plate with a 20 mm hole and rounded corners:
 [{"op":"parameter","name":"w","value":120},
@@ -1124,6 +1124,9 @@ Example, a 120 x 80 x 10 plate with a 20 mm hole and rounded corners:
 """
 
 
+MANY = 12           # a list longer than this is cut in a compact answer
+
+
 def _compact(result: Dict[str, Any]) -> Dict[str, Any]:
     keep = ("summary", "ok", "doc", "revision", "created", "changed",
             "removed", "notes", "lint", "error", "delta", "would_create",
@@ -1131,6 +1134,14 @@ def _compact(result: Dict[str, Any]) -> Dict[str, Any]:
             "refs", "waiting_for_trust", "output", "result", "repeated",
             "warnings")
     out = {k: result[k] for k in keep if result.get(k) not in (None, [], {})}
+    for key in ("created", "would_create"):
+        # a long list is what was asked for, said back: the first few, and
+        # how many; the ids of the rest are in model_tree or detail=true
+        if len(out.get(key) or []) > MANY:
+            out[key + "_count"] = len(out[key])
+            out[key] = out[key][:MANY]
+            out["more"] = ("%s lists the first %d; detail=true, or "
+                           "model_tree, has all" % (key, MANY))
     after = result.get("after") or {}
     if after.get("bbox"):
         out["bbox"] = after["bbox"]
@@ -2615,7 +2626,12 @@ async def cam_sheet(ctx: Context, action: str, path: str,
     thickness?, margin?, process?, lead_length?, material?}; add_part
     {file (absolute .icpart), count?, label?} laid out with the rest;
     remove_part {part}; move {part, position [x, y], rotation?, mirror?};
-    arrange (every part laid out again); dxf {out} the cut paths; gcode
+    arrange (every part laid out again, by its box); nest {mode? (shape: by
+    outline, or straight: cuts from edge to edge), turns? (none, 180, 90,
+    45, 15), gap?, seconds? (15), count? (sheets of the sheet's own size),
+    sizes? ([[width, height, count or ""]]), keep_manual?} laid out close
+    together, small parts in the hollows of big ones, on as few sheets as
+    will do: use it when arrange says parts hang over the edge; dxf {out} the cut paths; gcode
     {out} G-code for the sheet's process. A file that is there is only
     replaced with overwrite=true."""
     targets = [path] + [str((args or {}).get("out"))
