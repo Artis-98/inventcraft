@@ -1,0 +1,16 @@
+# id: iso-6432-foot
+# name: Round Cylinder Foot
+# standard: ISO 6432
+# category: Pneumatics/Cylinder Mountings
+# source: ISO 6432:1985 Table 5, as its public preview prints it, https://cdn.standards.iteh.ai/samples/12787/ad920c8be66c48459ea0cce473c8c365/ISO-6432-1985.pdf; found the same in IS 12723:1988, https://law.resource.org/pub/in/bis/S01/is.12723.1988.pdf. width and the foot's end are the largest it allows; the plate's thickness is the flange's and its height above the axis typical
+# licence: MIT
+# keywords: angle bracket mounting pneumatic nose MS3
+# choose: bore
+# labels: bore = Bore, axis_height = Axis height, thickness = Thickness, foot_spacing = Hole spacing, foot_hole = Hole diameter
+size,bore,nose_thread,nose,axis_height,thickness,width,foot_spacing,foot_offset,foot_end,foot_hole,top
+8,8,M12x1.25,12,16,3,35,25,8,6,4.5,12
+10,10,M12x1.25,12,16,3,42,25,8,6,4.5,12
+12,12,M16x1.5,16,20,4,47,32,10,7,5.5,15
+16,16,M16x1.5,16,20,4,47,32,10,7,5.5,15
+20,20,M22x1.5,22,25,5,55,40,12,8,6.6,20
+25,25,M22x1.5,22,25,5,55,40,12,8,6.6,20

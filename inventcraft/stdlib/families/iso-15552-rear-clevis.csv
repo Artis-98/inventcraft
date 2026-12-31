@@ -2,7 +2,7 @@
 # name: Cylinder Rear Clevis
 # standard: ISO 15552
 # category: Pneumatics/Cylinder Mountings
-# source: MitCad, https://github.com/mitcad/Mitcad commit 7016b9d, tools/libraries/pneumatic-cylinders, MIT, and nowhere else: it says it compared the tables of several makers, the standard's own is not public. Check it against the one you buy
+# source: ISO 6431:1983, as its public preview prints it, https://cdn.standards.iteh.ai/samples/12785/b1f6b69a60fa465282b670405fd12279/ISO-6431-1983.pdf, and IS 10143:1995, which is ISO 6431:1992, https://law.resource.org/pub/in/bis/S01/is.10143.1995.pdf, both Table 5; the holes on the cover are ISO 15552:2018 Table 2's. Found the same in MitCad, https://github.com/mitcad/Mitcad commit 7016b9d, tools/libraries/pneumatic-cylinders, MIT
 # licence: MIT
 # keywords: swivel mounting pin pneumatic MP2
 # choose: bore

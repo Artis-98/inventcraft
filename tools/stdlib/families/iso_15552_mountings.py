@@ -1,17 +1,22 @@
 """What an ISO 15552 cylinder is held by, each a part of its own and chosen
-by the cylinder's bore: the foot, the flange and the rear clevis.
+by the cylinder's bore: the foot, the flange, the rear clevis, the rear eye
+and the centre trunnion.
 
 The face against the cylinder's cover is the XY plane and the cylinder
-stands on it up Z, so the mounting drops onto either cover."""
+stands on it up Z, so the mounting drops onto either cover.  The trunnion
+goes round the tube instead: its pins' axis is X and the cylinder's Z."""
 import sys
 
 from draw_second import Backbone, numbers
 
 MITCAD = ("MitCad, https://github.com/mitcad/Mitcad commit 7016b9d, "
           "tools/libraries/pneumatic-cylinders, MIT")
-ALONE = (MITCAD + ", and nowhere else: it says it compared the tables of "
-         "several makers, the standard's own is not public. Check it "
-         "against the one you buy")
+ISO_6431 = (
+    "ISO 6431:1983, as its public preview prints it, "
+    "https://cdn.standards.iteh.ai/samples/12785/b1f6b69a60fa465282b670405fd12279/ISO-6431-1983.pdf, and "
+    "IS 10143:1995, which is ISO 6431:1992, "
+    "https://law.resource.org/pub/in/bis/S01/is.10143.1995.pdf")
+COVER_FROM = "; the holes on the cover are ISO 15552:2018 Table 2's"
 COVER = ["bore", "square", "spacing", "screw_hole", "pilot"]
 COVERS = [[32, 45, 32.5, 6.6, 30], [40, 54, 38, 6.6, 35],
           [50, 64, 46.5, 9, 40], [63, 75, 56.5, 9, 45],
@@ -101,6 +106,8 @@ def flange() -> Backbone:
 
 
 # ----------------------------------------------------------- rear clevis
+#
+# reach is ISO 6431's XD - ZJ, and thickness is reach - L
 
 CLEVIS = COVER + ["thickness", "pin", "gap", "reach", "width"]
 #                  -   CD  CB  FL  UB
@@ -133,9 +140,76 @@ def clevis() -> Backbone:
     return b
 
 
+# -------------------------------------------------------------- rear eye
+
+EYE = COVER + ["thickness", "pin", "eye_width", "reach", "eye_radius"]
+#              -   CD  EW  FL  MR
+EYES = table([[10, 10, 26, 22, 11], [10, 12, 28, 25, 13],
+              [12, 12, 32, 27, 13], [12, 16, 40, 32, 17],
+              [16, 16, 50, 36, 17], [16, 20, 60, 41, 21],
+              [20, 25, 70, 50, 26]])
+
+
+def eye() -> Backbone:
+    """A plate on the cover and one lug behind it, the pin along X."""
+    b = Backbone()
+    numbers(b, EYE, EYES[0])
+    s = b.drawing("Plate")
+    s.rectangle("square", "square")
+    b.extrude("Plate", s, "thickness", down=True)
+    s = b.drawing("Lug")
+    s.rectangle("eye_width", "2*eye_radius")
+    b.extrude("Lug", s, "reach", down=True)
+    s = b.drawing("Lug End", "YZ")
+    s.circle("2*eye_radius", "0", "-reach")
+    b.extrude("Lug End", s, "eye_width", both=True)
+    s = b.drawing("Pin Hole", "YZ")
+    s.circle("pin", "0", "-reach")
+    b.cut("Pin Hole", s, "2*eye_width", both=True)
+    # the pilot ends inside the plate, so the lug stays whole
+    s = b.drawing("Cover Screw Holes")
+    s.corners("spacing", "screw_hole")
+    b.cut("Cover Screw Holes", s, "thickness", down=True)
+    s = b.drawing("Pilot Hole")
+    s.circle("pilot + 1")
+    b.cut("Pilot Hole", s, "thickness/2 + 2", down=True)
+    return b
+
+
+# -------------------------------------------------------------- trunnion
+
+TRUNNION = ["bore", "pin", "pin_length", "shoulders", "height", "opening",
+            "length", "mid_stroke_0"]
+#             TD  TL  TM   UW   -      -   XV
+TRUNNIONS = [[32, 12, 12, 50, 65, 47, 20, 73],
+             [40, 16, 16, 63, 75, 54.6, 24, 82.5],
+             [50, 16, 16, 75, 95, 65.8, 24, 90],
+             [63, 20, 20, 90, 105, 79.9, 28, 97.5],
+             [80, 20, 20, 110, 130, 98.7, 28, 110],
+             [100, 25, 25, 132, 145, 122.2, 36, 120],
+             [125, 25, 25, 160, 175, 147.6, 36, 145]]
+
+
+def trunnion() -> Backbone:
+    """A frame round the tube with a pin on either side."""
+    b = Backbone()
+    numbers(b, TRUNNION[:-1], TRUNNIONS[0])
+    s = b.drawing("Frame")
+    s.rectangle("shoulders", "height")
+    b.extrude("Frame", s, "length", both=True)
+    s = b.drawing("Pins", "YZ")
+    s.circle("pin")
+    b.extrude("Pins", s, "shoulders + 2*pin_length", both=True)
+    s = b.drawing("Opening")
+    s.rectangle("opening", "opening")
+    b.cut("Opening", s, "2*length", both=True)
+    return b
+
+
 MADE = {
     "iso-15552-foot": (foot, notes(
-        "Cylinder Foot", ALONE, "angle bracket mounting pneumatic MS1"), FOOT, FEET),
+        "Cylinder Foot", ISO_6431 + ", both Table 7" + COVER_FROM + ". The "
+        "plate's own outline and thickness are typical, from " + MITCAD, "angle bracket mounting pneumatic MS1"), FOOT, FEET),
     "iso-15552-flange": (flange, notes(
         "Cylinder Flange", MITCAD + "; the flange's holes found the same in "
         "ISO 6431:1992 Table 3, as its public preview prints it, "
@@ -144,8 +218,19 @@ MADE = {
         "only held under a largest. Width, square and thickness vary from "
         "maker to maker", "plate mounting pneumatic MF1 MF2"), FLANGE, FLANGES),
     "iso-15552-rear-clevis": (clevis, notes(
-        "Cylinder Rear Clevis", ALONE, "swivel mounting pin pneumatic MP2"),
-                              CLEVIS, CLEVISES),
+        "Cylinder Rear Clevis", ISO_6431 + ", both Table 5" + COVER_FROM
+        + ". Found the same in " + MITCAD,
+        "swivel mounting pin pneumatic MP2"), CLEVIS, CLEVISES),
+    "iso-15552-rear-eye": (eye, notes(
+        "Cylinder Rear Eye", ISO_6431 + ", both Table 6" + COVER_FROM
+        + ". The eye is as round as the standard allows at most",
+        "swivel mounting pin tenon plain eye pneumatic MP4"), EYE, EYES),
+    "iso-15552-trunnion": (trunnion, notes(
+        "Cylinder Centre Trunnion", ISO_6431 + ", both Table 8. The pins "
+        "and their shoulders are the standard's, height is its largest; "
+        "the opening is made to go round this library's cylinder and it and "
+        "the length are typical only", "swivel mounting pins middle "
+        "intermediate pneumatic MT4"), TRUNNION, TRUNNIONS),
 }
 
 if __name__ == "__main__":

@@ -1,0 +1,16 @@
+# id: iso-6432-flange
+# name: Round Cylinder Flange
+# standard: ISO 6432
+# category: Pneumatics/Cylinder Mountings
+# source: ISO 6432:1985 Table 2, as its public preview prints it, https://cdn.standards.iteh.ai/samples/12787/ad920c8be66c48459ea0cce473c8c365/ISO-6432-1985.pdf; found the same in IS 12723:1988, https://law.resource.org/pub/in/bis/S01/is.12723.1988.pdf. width and height are the largest it allows, the thickness is what its W leaves in front of the head
+# licence: MIT
+# keywords: plate mounting pneumatic nose MF8
+# choose: bore
+# labels: bore = Bore, width = Width, height = Height, thickness = Thickness, flange_spacing = Hole spacing, flange_hole = Hole diameter
+size,bore,nose_thread,nose,width,height,thickness,flange_spacing,flange_hole
+8,8,M12x1.25,12,45,25,3,30,4.5
+10,10,M12x1.25,12,53,30,3,30,4.5
+12,12,M16x1.5,16,55,30,4,40,5.5
+16,16,M16x1.5,16,55,30,4,40,5.5
+20,20,M22x1.5,22,70,40,5,50,6.6
+25,25,M22x1.5,22,70,40,5,50,6.6

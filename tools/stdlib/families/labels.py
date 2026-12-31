@@ -65,6 +65,20 @@ LABELS = {
                          "W = Width, height = Height",
     "iso-15407-1-sub-base": "valve_size = Valve size, "
                             "port_thread = Port thread, base_width = Width",
+    "iso-15552-rear-eye": "bore = Bore, pin = Pin diameter, "
+                          "eye_width = Eye width, reach = Pin height, "
+                          "square = Width",
+    "iso-15552-trunnion": "bore = Bore, pin = Pin diameter, "
+                          "shoulders = Width, height = Height",
+    "iso-6432-flange": "bore = Bore, width = Width, height = Height, "
+                       "thickness = Thickness, "
+                       "flange_spacing = Hole spacing, "
+                       "flange_hole = Hole diameter",
+    "iso-6432-foot": "bore = Bore, axis_height = Axis height, "
+                     "thickness = Thickness, foot_spacing = Hole spacing, "
+                     "foot_hole = Hole diameter",
+    "iso-6432-nose-nut": "bore = Bore, nose_thread = Thread, "
+                         "flats = Across flats, height = Height",
 }
 
 
