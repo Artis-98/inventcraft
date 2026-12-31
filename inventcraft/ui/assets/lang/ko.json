@@ -1,6 +1,8 @@
 {
 "name": "한국어",
 "strings": {
+    "Typical length": "일반적인 길이",
+    "Typical height": "일반적인 높이",
     "Ball Screw": "볼 스크류",
     "Bearing Units": "베어링 유닛",
     "Pillow Block Bearing Unit": "필로우 블록 베어링 유닛",

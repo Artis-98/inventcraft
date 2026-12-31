@@ -1,6 +1,8 @@
 {
 "name": "日本語",
 "strings": {
+    "Typical length": "代表的な長さ",
+    "Typical height": "代表的な高さ",
     "Ball Screw": "ボールねじ",
     "Bearing Units": "軸受ユニット",
     "Pillow Block Bearing Unit": "ピロー形軸受ユニット",

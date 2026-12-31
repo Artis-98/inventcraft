@@ -1,6 +1,8 @@
 {
   "name": "Čeština",
   "strings": {
+    "Typical length": "Typická délka",
+    "Typical height": "Typická výška",
     "Ball Screw": "Kuličkový šroub",
     "Bearing Units": "Ložiskové jednotky",
     "Pillow Block Bearing Unit": "Stojatá ložisková jednotka",

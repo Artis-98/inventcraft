@@ -61,10 +61,11 @@ LABELS = {
     "linear-guide-carriage": "guide = Size, rail_width = Rail width, "
                              "form = Form, "
                              "width = Width, height = Height, "
-                             "length = Length",
+                             "length = Typical length",
     "linear-guide-rail": "guide = Size, width = Rail width, "
                          "length = Length, "
-                         "height = Height, pitch = Hole spacing, "
+                         "height = Typical height, "
+                         "pitch = Hole spacing, "
                          "hole = Hole diameter",
     "motor-iec-60072": "frame = Frame size, mounting = Mounting, "
                        "L = Body length, H = Axis height, "

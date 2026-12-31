@@ -8,7 +8,7 @@
 # keywords: profile rail guideway linear motion ball guide square rail
 # licence: MIT, MIT MitCad.txt, MIT nos-modelar.txt
 # choose: guide
-# labels: guide = Size, width = Rail width, length = Length, height = Height, pitch = Hole spacing, hole = Hole diameter
+# labels: guide = Size, width = Rail width, length = Length, height = Typical height, pitch = Hole spacing, hole = Hole diameter
 # free: length 100 3000
 # free: height height_least height_most 0.5
 size,guide,width,pitch,hole,head,head_depth,height_least,height_most

@@ -1,6 +1,8 @@
 {
 "name": "Español",
 "strings": {
+    "Typical length": "Longitud típica",
+    "Typical height": "Altura típica",
     "Ball Screw": "Husillo de bolas",
     "Bearing Units": "Unidades de rodamiento",
     "Pillow Block Bearing Unit": "Unidad de rodamiento con soporte de pie",

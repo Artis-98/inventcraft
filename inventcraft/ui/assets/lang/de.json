@@ -1,6 +1,8 @@
 {
 "name": "Deutsch",
 "strings": {
+    "Typical length": "Typische Länge",
+    "Typical height": "Typische Höhe",
     "Ball Screw": "Kugelgewindespindel",
     "Bearing Units": "Gehäuselager",
     "Pillow Block Bearing Unit": "Stehlagereinheit",

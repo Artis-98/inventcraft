@@ -1,6 +1,8 @@
 {
 "name": "Русский",
 "strings": {
+    "Typical length": "Типовая длина",
+    "Typical height": "Типовая высота",
     "Ball Screw": "Шариковый винт",
     "Bearing Units": "Корпусные подшипники",
     "Pillow Block Bearing Unit": "Подшипниковый узел на лапах",

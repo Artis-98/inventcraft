@@ -1,6 +1,8 @@
 {
 "name": "中文（简体）",
 "strings": {
+    "Typical length": "典型长度",
+    "Typical height": "典型高度",
     "Ball Screw": "滚珠丝杠",
     "Bearing Units": "带座轴承",
     "Pillow Block Bearing Unit": "立式带座轴承",

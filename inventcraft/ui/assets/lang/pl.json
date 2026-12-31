@@ -1,6 +1,8 @@
 {
 "name": "Polski",
 "strings": {
+    "Typical length": "Typowa długość",
+    "Typical height": "Typowa wysokość",
     "Ball Screw": "Śruba kulowa",
     "Bearing Units": "Zespoły łożyskowe",
     "Pillow Block Bearing Unit": "Zespół łożyskowy stojący",

@@ -1,6 +1,8 @@
 {
 "name": "Français",
 "strings": {
+    "Typical length": "Longueur typique",
+    "Typical height": "Hauteur typique",
     "Ball Screw": "Vis à billes",
     "Bearing Units": "Paliers",
     "Pillow Block Bearing Unit": "Palier à semelle",

@@ -1,6 +1,8 @@
 {
 "name": "Português (Brasil)",
 "strings": {
+    "Typical length": "Comprimento típico",
+    "Typical height": "Altura típica",
     "Ball Screw": "Fuso de esferas",
     "Bearing Units": "Unidades de rolamento",
     "Pillow Block Bearing Unit": "Unidade de rolamento com mancal de pé",

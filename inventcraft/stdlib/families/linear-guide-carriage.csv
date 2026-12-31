@@ -8,7 +8,7 @@
 # keywords: profile rail bearing block slider runner guideway linear motion ball guide flanged narrow
 # licence: MIT, MIT MitCad.txt, MIT nos-modelar.txt
 # choose: guide, form
-# labels: guide = Size, rail_width = Rail width, form = Form, width = Width, height = Height, length = Length
+# labels: guide = Size, rail_width = Rail width, form = Form, width = Width, height = Height, length = Typical length
 size,guide,rail_width,form,width,height,length,body_width,spacing_x,spacing_y,prop:Thread,core,deep,flange,gap,rail_height,on:Flange
 15 flanged,15,15,Flanged,47,24,60,32,30,38,M5,4.2,7,7,4,16,1
 20 flanged,20,20,Flanged,63,30,75,46,40,53,M6,5,9,9,5,20,1
