@@ -63,7 +63,7 @@ def _cad_files(archive: zipfile.ZipFile
     entries = archive.infolist()
     if len(entries) > MOST_ENTRIES:
         raise DropError("There are too many files in it.")
-    out, seen = [], set()
+    out, seen = [], {}
     for info in entries:
         if info.is_dir() or not info.filename.lower().endswith(PLACEABLE):
             continue
@@ -71,9 +71,13 @@ def _cad_files(archive: zipfile.ZipFile
             continue
         parts = _safe(info.filename)
         key = "/".join(parts).lower()
-        if not parts or key in seen or parts[0] == "__MACOSX":
+        if not parts or parts[0] == "__MACOSX":
             continue
-        seen.add(key)
+        if key in seen:
+            raise DropError("Two files would have the same name: %s and %s. "
+                            "Rename one before placing them."
+                            % (seen[key], info.filename))
+        seen[key] = info.filename
         if info.flag_bits & 1:
             raise DropError("It is locked with a password. Unpack it first.")
         out.append((info, parts))
