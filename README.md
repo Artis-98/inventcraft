@@ -7,8 +7,8 @@
 **Free, open source parametric CAD for people who make things.**<br>
 Sketch, model, assemble, simulate, draw, print and cut, in one desktop app, in your language.
 
-**New since 0.6.8: parts are edited right inside the assembly, sketching is
-quicker, and Brazilian Portuguese is here.** Plus the simulations: will it hold, how warm does it get, where does
+**New in 0.7.0: a mesh becomes a part you can work on, parts lay themselves out on
+the sheet, and moulds are made about a part.** Plus the simulations: will it hold, how warm does it get, where does
 the air go? [Everything it can work out](#simulation).
 
 [![Latest release](https://img.shields.io/github/v/release/Artis-98/inventcraft?label=release&color=1f3b73)](https://github.com/Artis-98/inventcraft/releases/latest)
