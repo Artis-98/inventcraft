@@ -157,12 +157,48 @@ class Leads(unittest.TestCase):
         cam.rebuild()
         self.assertEqual(len(paths(self.program(cam, 3))), 1)
 
+    def test_lead_fallback(self):
+        cam = fixture(12)
+        other = plate(cam, 3)
+        cam.move_part(other.id, (300, 150))
+        cam.lead_length = "3"
+        cam.rebuild()
+        small = cam.sheet_toolpath()
+        self.assertTrue(any("shortened" in w and other.label in w and "Hole" in w
+                            for w in small.warnings), small.warnings)
+        other.sides = {loop.key: "outside" for loop in other.profile.loops}
+        report = cam.sheet_toolpath()
+        self.assertEqual(len(report.cuts), 4, report.errors)
+        self.assertEqual(sum(c.lead_in is None for c in report.cuts), 1)
+        self.assertTrue(any("omitted" in w and other.label in w and "Hole" in w
+                            for w in report.warnings), report.warnings)
+        with patch("builtins.open", mock_open()) as writer:
+            for force in (False, True):
+                cam.export_gcode("preview.nc", force=force)
+                self.assertEqual(len(paths(writer().write.call_args.args[0])), 4)
+                cam.export_dxf("preview.dxf", force=force)
+        other.sides.clear()
+        cam.tool_diameter = "4"
+        with patch("builtins.open", mock_open()) as writer:
+            cam.export_gcode("preview.nc", force=True)
+            self.assertEqual(len(paths(writer().write.call_args.args[0])), 3)
+            cam.export_dxf("preview.dxf", force=True)
+        cam.tool_diameter = "0"
+        report = cam.sheet_toolpath()
+        self.assertEqual(len(report.cuts), 4)
+        self.assertEqual(sum("omitted" in w for w in report.warnings), 4)
+        for legacy in ("", "-2"):
+            cam.lead_length = legacy
+            report = cam.sheet_toolpath()
+            self.assertEqual(len(report.cuts), 4)
+            self.assertFalse(any(c.lead_in for c in report.cuts))
+
     def test_refuse_before_any_write(self):
         cam = fixture(12)
         second = plate(cam)
         cam.send_to_sheet(second.id, 1)
-        # Compensated contour fits exactly, but no join allows the whole tool.
-        cam.sheets[1].size = (111.2, 81.2)
+        # Compensated contour fits by 0.01 mm, but no join allows the whole tool.
+        cam.sheets[1].size = (111.21, 81.21)
         cam.move_part(second.id, (55.6, 40.6))
         cam.lead_length = "3"
         cam.rebuild()

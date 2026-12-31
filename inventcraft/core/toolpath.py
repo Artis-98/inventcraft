@@ -389,7 +389,7 @@ def _lead_stock(jobs):
     return material
 
 
-def _lead_clear(a, b, radius, bounds, material, tolerance=2e-7):
+def _lead_clear(a, b, radius, bounds, material, tolerance=2e-7, inside_allowed=None):
     """An entire straight sweep stays in scrap if its centre starts there
     and never comes closer than one tool radius to any material boundary."""
     from OCP.BRepClass import BRepClass_FaceClassifier
@@ -399,10 +399,14 @@ def _lead_clear(a, b, radius, bounds, material, tolerance=2e-7):
     if not all(x0 + radius <= x <= x1 - radius and
                y0 + radius <= y <= y1 - radius for x, y in (a, b)):
         return False
-    line = segment(a, b)
-    if line is None:
-        return False
     point = gp_Pnt(*a, 0.)
+    if a == b:
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+        line = BRepBuilderAPI_MakeVertex(point).Vertex()
+    else:
+        line = segment(a, b)
+        if line is None:
+            return False
     for loops in material:
         inside = hole = False
         for outer, face, wire, box in loops:
@@ -424,15 +428,39 @@ def _lead_clear(a, b, radius, bounds, material, tolerance=2e-7):
                     inside = True
                 else:
                     hole = True
-        if inside and not hole:
+        if inside and not hole and loops is not inside_allowed:
             return False
     return True
+
+
+def _pierce_on_contour(cut, radius, stock, material, jobs):
+    """No extra motion. Only the chosen cut itself may touch its own part."""
+    if stock.margin < 0 or radius < 0:
+        return False
+    # A knife follows the boundary itself. Outside compensation on a hole
+    # deliberately places the contour in its own part, never in a neighbour.
+    own = next(loops for job, loops in zip(jobs, material)
+               if job.part_id == cut.part_id)
+    if not radius:
+        material = [loops for loops in material if loops is not own]
+    allowed = own if not cut.outer and cut.side == OUTSIDE else None
+    start = _start_of(cut.wire)
+    if start is None:
+        return False
+    point = start[0]
+    rounded = tuple(float("%.3f" % v) for v in point)
+    return (_lead_clear(point, point, radius, stock.inner(), material,
+                        inside_allowed=allowed) and
+            _lead_clear(rounded, rounded, radius, stock.inner(), material,
+                        tolerance=.001, inside_allowed=allowed))
 
 
 def _safe_lead(cut, length, radius, stock, material):
     """Try existing contour joins, never moving the compensated contour.
     Enter from scrap and retrace the same segment to leave it."""
     if radius <= 0 or stock.margin < 0 or not math.isfinite(length):
+        return False
+    if not cut.outer and cut.side == OUTSIDE:
         return False
     if _try_joins(cut, length, radius, stock, material):
         return True
@@ -551,10 +579,21 @@ def generate(jobs: Sequence[Job], tool: Tool, stock: Sheet,
         try:
             material = _lead_stock(jobs)
             for cut in report.passes:
-                if not cut.ok or not _safe_lead(cut, lead_length, tool.radius, stock, material):
+                if not cut.ok:
+                    continue  # existing incomplete-cut rules govern force
+                name = "%s: %s (cut %d)" % (cut.part_name, cut.label or cut.key, cut.order)
+                if _safe_lead(cut, lead_length, tool.radius, stock, material):
+                    actual = kernel.edge_length(cut.lead_in)
+                    if actual < lead_length - 1e-7:
+                        report.warnings.append(
+                            "%s: lead shortened to %.3g mm for clearance." % (name, actual))
+                elif _pierce_on_contour(cut, tool.radius, stock, material, jobs):
+                    report.warnings.append(
+                        "%s: lead omitted; starting on the contour." % name)
+                else:
                     report.lead_error = (
-                        "%s: no safe lead in or out for %s. Check the tool, "
-                        "spacing and clamp margin." % (cut.part_name, cut.label or cut.key))
+                        "%s: no safe lead or start on the contour. Check the tool, "
+                        "spacing and clamp margin." % name)
                     break
         except Exception:
             report.lead_error = "Cannot verify lead clearance for this sheet."

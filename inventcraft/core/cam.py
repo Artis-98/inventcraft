@@ -626,7 +626,10 @@ class CamDocument:
                     position=(p.position[0], p.position[1]),
                     rotation=p.rotation, mirror=p.mirror, sides=dict(p.sides))
                 for p in self.on_sheet() if p.profile is not None]
-        lead = _number(self.lead_length, self.scope(), float("nan"))
+        lead = _number(self.lead_length, self.scope(), float("nan")) \
+            if str(self.lead_length).strip() else 0.0
+        if lead < 0:
+            lead = 0.0
         report = toolpath.generate(jobs, self.tool(), self.stock(), lead)
         # A failed part never reaches generate(). Keep it in the export
         # checks so writing only the remaining cuts needs explicit consent.
