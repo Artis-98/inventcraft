@@ -1295,7 +1295,7 @@ def edit_item(ws: Workspace, entry: Entry, feature: Any,
                 "model_state", "reference"}
                if what == "occurrence" else
                {"offset", "angle", "flip", "kind", "a", "b", "about",
-                "limits", "free"})
+                "limits", "free", "gap"})
     unknown = set(params) - allowed
     if unknown:
         raise BridgeError(
@@ -1346,6 +1346,17 @@ def edit_item(ws: Workspace, entry: Entry, feature: Any,
             if kind not in c3.KINDS:
                 raise BridgeError("BAD_KIND", "no constraint kind %r"
                                   % kind)
+            if "gap" in params:
+                # what model_tree calls it; to constrain it is the offset
+                if kind not in c3.GAPPED:
+                    raise BridgeError(
+                        "BAD_VALUE", "gap is for %s; a %s takes offset"
+                        % (", ".join(c3.GAPPED), kind) if kind != c3.BALL
+                        else "a ball joint has no gap")
+                if params.get("offset") not in (None, "", params["gap"]):
+                    raise BridgeError("BAD_VALUE", "gap and offset are the "
+                                      "same thing here; give one")
+                params["offset"] = params.pop("gap")
             was, item.kind = item.kind, kind
             if kind in c3.JOINTS:
                 if was != kind:
