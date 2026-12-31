@@ -10795,11 +10795,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.assembly_panel.sync()
 
         self._show_in_place(parent)
-        if self.in_assembly:
-            # the parent reads the live shape through the provider, so the
-            # edit is there without a file having been written before
-            # anybody decided it was finished
-            self.assembly_ui.rebuild()
         # the section exactly as it was set up there
         self._section_carry = level.get("section_carry")
         if getattr(self, "_section", None) is not None:
@@ -11036,7 +11031,6 @@ class MainWindow(QtWidgets.QMainWindow):
             self.assembly_ui.browser.set_active(None)
             self.assembly_ui.browser.set_document(self.assembly)
             self.assembly_ui.ghosts = self._ghosts
-            self.assembly_ui.rebuild()
         else:
             self.assembly_ui.ghosts = []
             # the part tree follows the part, hidden behind the assembly's,
@@ -11055,6 +11049,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.browser_stack.setCurrentWidget(self.assembly_panel)
                 self.assembly_panel.sync()
                 self.browser_dock.setWindowTitle("Assembly")
+        # This also rebuilds the assembly from the live component provider.
+        # Its browser and ghosts are ready, so a single redraw is enough.
         self._material_changed()
         self.rules_panel.set_document(document)
         if not is_assembly and self._ghosts:

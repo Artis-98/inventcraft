@@ -6,6 +6,7 @@ part is what is seen; nor the other way about.
 import os
 import sys
 import tempfile
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["INVENTCRAFT_NO_WORKERS"] = "1"
@@ -96,8 +97,12 @@ for n, kind in ((0, "a plain part"), (1, "a sheet metal part")):
     win._tree_hovered("plane", "XY")
     check("a plane under the pointer is drawn", win._tree_pick_drawn)
     win.ribbon.show_tab(tabs()[0])
-    returns()[0].click()
-    pump()
+    with patch.object(win.assembly_ui, "rebuild",
+                      wraps=win.assembly_ui.rebuild) as rebuild:
+        returns()[0].click()
+        pump()
+    check("Return rebuilds the parent once", rebuild.call_count == 1,
+          rebuild.call_count)
     check("pressed, back in the assembly", not win.in_place
           and win.in_assembly)
     check("and the plane is out", not win._tree_pick_drawn)
