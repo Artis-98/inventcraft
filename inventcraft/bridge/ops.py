@@ -18,6 +18,7 @@ import base64
 import dataclasses
 import json
 import os
+import re
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from OCP.TopoDS import TopoDS_Iterator
@@ -184,8 +185,7 @@ def new_document(ws: Workspace, type: str = "part", units: str = "mm",
     else:
         doc = Document()
     doc.units = ucore.known(units)
-    if name:
-        doc.properties["Title"] = name
+    call_it(doc, name)
     if str(up).upper() not in ("Z", "Y"):
         raise BridgeError("BAD_VALUE", "up is \"Z\" or \"Y\", not %r" % up)
     if str(up).upper() == "Y":
@@ -193,7 +193,18 @@ def new_document(ws: Workspace, type: str = "part", units: str = "mm",
         doc.view = view_for_up("Y")
     entry = ws.add(doc, type)
     return {"doc": entry.handle, "revision": entry.revision,
-            "units": _units(entry), "up": str(up).upper()}
+            "units": _units(entry), "up": str(up).upper(),
+            **({"name": doc.title} if name else {})}
+
+
+def call_it(doc: Any, name: str) -> None:
+    """The name a new document is given: its title, and what it is shown
+    as until it is saved, without what a file name cannot have."""
+    name = str(name or "").strip()
+    if name:
+        doc.properties["Title"] = name
+        doc.called = " ".join(re.sub(
+            r'[\\/:*?"<>|\x00-\x1f]+', " ", name).split()).strip(" .")
 
 
 def _part_warnings(entry: Entry) -> List[str]:
@@ -491,7 +502,12 @@ def export(ws: Workspace, path: str, doc: str = "",
         return done
     else:
         fileio.write_shape(shape, path)
-    return {"path": path, "bytes": os.path.getsize(path)}
+    out = {"path": path, "bytes": os.path.getsize(path)}
+    if ext in (".stl", ".3mf"):
+        out["note"] = ("Not checked for printing: inspect(printer=\"Bambu "
+                       "A1\", up=\"+Z\") gives the overhangs that way up, "
+                       "the steepest and where.")
+    return out
 
 
 def _publish(entry: Entry, path: str, about: str, overwrite: bool,
@@ -1113,7 +1129,8 @@ def inspect(ws: Workspace, doc: str = "",
     if printer and shape is not None:
         out["print"] = (_print_plan(entry, printer, up, filament)
                         if printer == "all" or "," in printer
-                        else _print_check(shape, printer, up, filament))
+                        else _print_check(entry, shape, printer, up,
+                                          filament))
     if expected:
         out["verdict"] = _verdict(out, expected)
     if analysis and shape is not None:
@@ -1265,13 +1282,32 @@ def _print_plan(entry: Entry, printers: str, up: str, filament: str
             "up": {j.name: j.up for j in jobs}, "left_out": skipped}
 
 
-def _print_check(shape, printer: str, up: str, filament: str
+def _steepest(entry: Entry, shape, up: str) -> List[Dict[str, Any]]:
+    """The steepest overhangs, each with where it is and its face."""
+    from ..core import kernel, printing
+    from . import refs
+    pool = kernel.faces(shape)
+    rows = []
+    for r in printing.steepest(shape, up):
+        row = {"angle_deg": round(r["angle"], 1),
+               "at": [round(c, 2) for c in r["at"]],
+               "height_mm": round(r["height"], 2),
+               "area_past_limit_mm2": round(r["area"], 1)}
+        if entry.doc_type == "part":
+            row["face"] = refs.handle_for(entry, pool[r["face"]], "face",
+                                          shape)
+        rows.append(row)
+    return rows
+
+
+def _print_check(entry: Entry, shape, printer: str, up: str, filament: str
                  ) -> Dict[str, Any]:
     from ..core import printing
     try:
         rep = printing.check(shape, printer, up)
         est = printing.estimate(shape, printer, up, filament, report=rep)
         ways = printing.suggest(shape, printer)
+        steep = _steepest(entry, shape, up)
     except (KeyError, ValueError) as exc:
         raise BridgeError("BAD_PRINT", "cannot check for %r: %s"
                           % (printer, exc),
@@ -1284,6 +1320,7 @@ def _print_check(shape, printer: str, up: str, filament: str
             "estimate": {"minutes": round(est.minutes, 1),
                          "grams": round(est.grams, 1),
                          "metres": round(est.metres, 2)},
+            "steepest": steep, "steepest_limit_deg": printing.OVERHANG_DEG,
             "best_up": ways[0].up, "best_up_why": ways[0].reasons}
 
 
@@ -1452,8 +1489,11 @@ def render_view(ws: Workspace, doc: str = "", view: Any = "iso",
     return info
 
 
-def _drawn_decals(entry: Entry) -> List[Tuple[Any, str]]:
-    """The pictures stuck on what is shown: (face where it sits, file)."""
+def _drawn_decals(entry: Entry, moment=None) -> List[Tuple[Any, str]]:
+    """The pictures stuck on what is shown: (face where it sits, file).
+    ``moment`` is one of an animation, as for ``_drawn_items``; one on a
+    part that moves inside a sub-assembly is left out, as where that part
+    is then is not known by its file."""
     d = entry.document
     try:
         if entry.doc_type != "assembly":
@@ -1465,8 +1505,13 @@ def _drawn_decals(entry: Entry) -> List[Tuple[Any, str]]:
         out = []
         for o in d.active():
             path = d.component_path(o) if o.visible else None
+            if path and moment is not None and (
+                    o.id in moment.shapes
+                    or moment.opacity.get(o.id, 1.0) < 0.5):
+                continue            # and not on what is faded away
             if path:
-                where = o.placement.location()
+                where = (moment.placements.get(o.id, o.placement)
+                         if moment is not None else o.placement).location()
                 out += [(face.Moved(where), image)
                         for face, image in d.library.decals(path)]
         return out

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import threading
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -560,17 +561,78 @@ def _track(got, count: int = 11) -> List[Dict[str, Any]]:
     return out
 
 
-def _within(run, *args):
+class _Watch:
+    """Beside a study that is solved: tells the client every few seconds
+    what it is doing, and ends it when the client asks for that."""
+
+    EVERY = 5.0
+
+    def __init__(self, ws: Workspace) -> None:
+        self.ws, self.words, self.solving = ws, "Starting", None
+        self.cancelled = False
+        self.began = time.monotonic()
+        self.over = threading.Event()
+        self.thread: Optional[threading.Thread] = None
+
+    def __enter__(self) -> "_Watch":
+        self.tell()
+        if self.ws.BESIDE:
+            self.thread = threading.Thread(target=self._beside, daemon=True)
+            self.thread.start()
+        return self
+
+    def __exit__(self, kind, exc, _trace) -> None:
+        self.over.set()
+        if self.thread is not None:
+            self.thread.join()
+        if self.cancelled and (exc is None
+                               or isinstance(exc, core.StudyError)):
+            raise BridgeError("CANCELLED", "stopped by the user; the study "
+                              "itself is kept") from None
+
+    def tell(self) -> None:
+        # of the seconds it may take: how much there is to do is not known
+        self.ws.progress(min(int(time.monotonic() - self.began),
+                             int(LONGEST) - 1), int(LONGEST), self.words)
+
+    def ask(self) -> None:
+        if not self.cancelled and self.ws.should_cancel():
+            self.cancelled = True
+        if self.cancelled and self.solving is not None:
+            self.solving.stop()
+
+    def _beside(self) -> None:
+        told = time.monotonic()
+        while not self.over.wait(0.3):
+            self.ask()
+            if time.monotonic() - told >= self.EVERY:
+                told = time.monotonic()
+                self.tell()
+
+    def say(self, words: str) -> None:
+        self.words = str(words)
+        if not self.ws.BESIDE:
+            self.tell()
+            self.ask()
+
+    def started(self, solving) -> None:
+        self.solving = solving
+        if self.cancelled:
+            solving.stop()
+
+
+def _within(watch: _Watch, run, *args):
     """Run with a stop at LONGEST, said in words."""
     late: List[threading.Timer] = []
 
     def started(solving) -> None:
+        watch.started(solving)
         if not late:
             late.append(threading.Timer(LONGEST, solving.stop))
             late[0].daemon = True
             late[0].start()
     try:
-        return run(*args, started=started)
+        return run(*args, say=watch.say, started=started)
     except core.StudyError as exc:
         if str(exc) == "stopped":
             raise core.StudyError(
@@ -751,13 +813,15 @@ def simulate(ws: Workspace, action: str = "run", doc: str = "",
     hints = ["The study is kept: correct it with the same call."] \
         if given else []
     try:
-        if is_ == AIR:
-            from ..simulation import airflow
-            got = _within(airflow.run, d, known)
-        elif is_ == MOTION:
-            got = _within(motion.run, d, known)
-        else:
-            got = core.run(d, known, longest=LONGEST)
+        with _Watch(ws) as watch:
+            if is_ == AIR:
+                from ..simulation import airflow
+                got = _within(watch, airflow.run, d, known)
+            elif is_ == MOTION:
+                got = _within(watch, motion.run, d, known)
+            else:
+                got = core.run(d, known, watch.say, watch.started,
+                               longest=LONGEST)
     except motion.CannotMove as exc:
         names = [c.name for c in d.constraints if c.id in exc.holding]
         raise BridgeError("CANNOT_SOLVE", str(exc), hints + ([

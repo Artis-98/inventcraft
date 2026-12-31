@@ -138,7 +138,8 @@ class Build:
                               % value)
         if isinstance(value, float) and value.is_integer():
             return str(int(value))
-        return str(value)
+        # w^2 is a power, as in Inventor, kept as every version reads it
+        return str(value).replace("^", "**")
 
     def stored(self, value: Any, unit: str = "length", what: str = "") -> str:
         """What is kept for a value: a plain number (mm or degrees, as the
@@ -281,6 +282,16 @@ class Build:
         return sorted(collect_regions(ctx, {sketch_id}),
                       key=lambda r: -r["area"])
 
+    @staticmethod
+    def _open_as_surface(sketch: Any) -> List[str]:
+        """How an open line or curve is meant, when that is what there is."""
+        if sketch is None or not any(
+                not e.construction and e.kind not in ("circle", "ellipse")
+                for e in sketch.entities.values()):
+            return []
+        return ['A surface from an open line or curve: extrude or revolve '
+                'with "operation": "surface".']
+
     def profiles(self, value: Any, sketch_id: int) -> List[List[float]]:
         items: List[Tuple[int, Tuple[float, float]]] = []
 
@@ -295,7 +306,8 @@ class Build:
                     (['Join two ends with {"coincident": [end, end]}.']
                      if where else [])
                     + ["Use rect, circle or polygon, or a closed polyline; "
-                     "sketch_status shows what is open."])
+                     "sketch_status shows what is open."]
+                    + self._open_as_surface(held))
             return [(sid, r["centre"]) for r in pick_regions(regions, how)]
 
         if value is None or isinstance(value, str) and not \
@@ -1402,8 +1414,15 @@ class Build:
             gaps = [i for i in found["issues"] if i.get("fix")]
             if not gaps:
                 return
-            made = preview_joins(sketch, scope, self.HAIR,
-                                 [i["fix"] for i in gaps])[0]
+            fixes = [i["fix"] for i in gaps]
+            loosened = Sketch.from_dict(sketch.to_dict())
+            if self._loosen_hairs(loosened, gaps):
+                try:
+                    made = preview_joins(loosened, scope, self.HAIR, fixes)[0]
+                except ValueError:
+                    made = preview_joins(sketch, scope, self.HAIR, fixes)[0]
+            else:
+                made = preview_joins(sketch, scope, self.HAIR, fixes)[0]
         except ValueError:
             return                  # said with the other gaps, later
         feature.sketch = made
@@ -1411,6 +1430,47 @@ class Build:
             "%s: %d pair(s) of ends up to %.2g mm apart joined with a "
             "coincident constraint" % (feature.name, len(gaps),
                                        max(i["gap_mm"] for i in gaps)))
+
+    @staticmethod
+    def _loosen_hairs(sketch, gaps) -> int:
+        """Where both ends of a hair are held by dimensions, one of them is
+        too many: a line's end at x and y, and an arc of a given radius,
+        cannot meet while the numbers differ in the sixth place. The end on
+        the arc keeps the one of x and y that says best where along the arc
+        it is. Of two ends both held in x and y the second lets go."""
+        origin = sketch.origin_point
+        held: Dict[int, Dict[str, int]] = {}
+        round_: set = set()
+        for cid, c in sketch.constraints.items():
+            if c.kind in ("distance_x", "distance_y") and origin \
+                    and len(c.points) == 2 and c.points[0] == origin.id:
+                held.setdefault(c.points[1], {})[c.kind] = cid
+            elif c.kind in ("radius", "diameter"):
+                round_.update(c.entities)
+        gone = []
+        for gap in gaps:
+            (p, q), (e, f) = gap["points"], gap["entities"]
+            if sketch.points[q].fixed:
+                p, q, e, f = q, p, f, e
+            if len(held.get(q, ())) == 2 and (
+                    sketch.points[p].fixed or len(held.get(p, ())) == 2):
+                gone += held.pop(q).values()
+                continue
+            for pinned, arc in ((p, f), (q, e)):
+                ent = sketch.entities[arc]
+                if len(held.get(pinned, ())) != 2 or ent.kind != "arc" \
+                        or arc not in round_ \
+                        or len(held.get(ent.points[0], ())) != 2 \
+                        and ent.points[0] != origin.id:
+                    continue
+                middle, end = (sketch.points[i] for i in
+                               (ent.points[0], pinned))
+                flat = abs(end.x - middle.x) > abs(end.y - middle.y)
+                gone.append(held[pinned].pop(
+                    "distance_x" if flat else "distance_y"))
+        for cid in gone:
+            sketch.constraints.pop(cid, None)
+        return len(gone)
 
     def gaps(self, sketch: Sketch, sketch_id: int = 0,
              limit: float = 1.0) -> List[Dict[str, Any]]:

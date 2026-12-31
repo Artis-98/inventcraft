@@ -27,7 +27,7 @@ ACTIONS = {
     "overview": "degrees of freedom, repeats, problems or links: {component?, issues_only?}",
     "suggest": "ranked free ports: {component, onto?, slack?, align_bores?}",
     "bolt_plan": "hardware candidates without placing files: {component, port?, kind?, size?}",
-    "verify": "page through visible interference pairs: {budget?, start?, limit?}",
+    "verify": "page through visible interference pairs: {component? | components?, against?, moves?, budget?, start?, limit?}",
     "ports": "a component's ports: {component}",
     "connect": "port to port: {component, port, onto, onto_port, offset?, "
                "flip?}",

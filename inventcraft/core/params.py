@@ -99,8 +99,9 @@ def _pointed(m: "re.Match[str]") -> str:
 def decimal_points(text: str) -> str:
     """The same expression with ``2,5`` written ``2.5``, as half the world
     types it.  Between a function's brackets a comma parts its values, so
-    max(2,5) is left as it is."""
-    text = str(text)
+    max(2,5) is left as it is.  A power may be written w^2, as in Inventor;
+    it is kept as w**2, which every version of a file reads."""
+    text = str(text).replace("^", "**")
     if "," not in text:
         return text
     out, held = [], ""

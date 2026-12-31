@@ -42,6 +42,27 @@ class InProcessHost:
         return ops.call(self.workspace, method, params or {})
 
 
+MATHS_THREADS = "OPENBLAS_NUM_THREADS"
+
+
+def _load_ops():
+    """The ops, with numpy on a few threads. Its OpenBLAS reserves about
+    30 MB for each processor thread it may use, 600 MB on one with twenty,
+    and past four of them the sums here get no faster. What this process
+    starts (the solver of a study, workers) decides for itself, so the
+    setting is gone again when it is loaded."""
+    ours = MATHS_THREADS not in os.environ
+    if ours:
+        os.environ[MATHS_THREADS] = str(min(4, os.cpu_count() or 1))
+    try:
+        from . import ops
+        import numpy                                        # noqa: F401
+    finally:
+        if ours:
+            os.environ.pop(MATHS_THREADS, None)
+    return ops
+
+
 def _answer(ident, result=None, error=None) -> Dict[str, Any]:
     out: Dict[str, Any] = {"jsonrpc": "2.0", "id": ident}
     if error is not None:
@@ -76,7 +97,7 @@ def serve() -> int:
     except Exception:
         pass
 
-    from . import ops
+    ops = _load_ops()
     from .errors import classify
     from .workspace import Workspace
 
@@ -86,6 +107,8 @@ def serve() -> int:
     class HeadlessWorkspace(Workspace):
         """What a long request can ask of the process around it: has the
         server said stop, and tell the server how far it has got."""
+
+        BESIDE = True
 
         def __init__(self) -> None:
             super().__init__()

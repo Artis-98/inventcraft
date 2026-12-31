@@ -165,6 +165,28 @@ def leaf_of(d: AssemblyDocument, text: str):
     return best, opened.component_path(best), text[len(best.name) + 1:]
 
 
+def _on_component(d: AssemblyDocument, on: Any) -> Tuple[str, Any]:
+    """Which component ``on`` begins with, and the rest of it. Several
+    have to be on one component."""
+    if isinstance(on, (list, tuple)) and on:
+        each = [_on_component(d, one) for one in on]
+        if len({of for of, _rest in each}) > 1:
+            raise BridgeError("BAD_QUERY", "on: give faces or edges of one "
+                              "component")
+        return each[0][0], [rest for _of, rest in each]
+    text = on.strip().strip("/") if isinstance(on, str) else ""
+    inner = leaf_of(d, text) if "/" in text else None
+    if inner is not None and inner[2]:
+        return inner[0].name, inner[2]
+    first, slash, rest = text.partition("/")
+    if slash and rest:
+        try:
+            return find_occurrence(d, first, "on").name, rest
+        except BridgeError:
+            pass                    # a feature's own Extrude/top
+    return "", on
+
+
 def find_geometry(entry: Entry, what: str, where: Dict[str, Any]
                   ) -> Dict[str, Any]:
     """Faces, edges or vertices of the placed parts, by rule, in the
@@ -174,6 +196,19 @@ def find_geometry(entry: Entry, what: str, where: Dict[str, Any]
     d = need_assembly(entry)
     where = dict(where)
     name = where.pop("component", None)
+    if "on" in where:
+        # a handle as this answers one, Plate:1/@F:ae1c27: the part it is
+        # on, and what it is called there
+        of, where["on"] = _on_component(d, where["on"])
+        if of and name and not (of + "/").lower().startswith(
+                str(name).strip().strip("/").lower() + "/"):
+            asked = find_occurrence(d, name, "component") \
+                if "/" not in str(name) else None
+            if asked is None or not (of + "/").startswith(asked.name + "/"):
+                raise BridgeError(
+                    "BAD_QUERY", "on is a face of %s, and component is %s"
+                    % (of, name), ["Leave component out; on says it."])
+        name = of or name
     opened = flat(d)
     parts = [o for o in opened.active()
              if o.shape is not None and not o.shape.IsNull()]
@@ -1260,7 +1295,7 @@ def edit_item(ws: Workspace, entry: Entry, feature: Any,
                 "model_state", "reference"}
                if what == "occurrence" else
                {"offset", "angle", "flip", "kind", "a", "b", "about",
-                "limits", "free"})
+                "limits", "free", "gap"})
     unknown = set(params) - allowed
     if unknown:
         raise BridgeError(
@@ -1311,6 +1346,17 @@ def edit_item(ws: Workspace, entry: Entry, feature: Any,
             if kind not in c3.KINDS:
                 raise BridgeError("BAD_KIND", "no constraint kind %r"
                                   % kind)
+            if "gap" in params:
+                # what model_tree calls it; to constrain it is the offset
+                if kind not in c3.GAPPED:
+                    raise BridgeError(
+                        "BAD_VALUE", "gap is for %s; a %s takes offset"
+                        % (", ".join(c3.GAPPED), kind) if kind != c3.BALL
+                        else "a ball joint has no gap")
+                if params.get("offset") not in (None, "", params["gap"]):
+                    raise BridgeError("BAD_VALUE", "gap and offset are the "
+                                      "same thing here; give one")
+                params["offset"] = params.pop("gap")
             was, item.kind = item.kind, kind
             if kind in c3.JOINTS:
                 if was != kind:
@@ -1558,7 +1604,8 @@ def _within(view, shown) -> List[Tuple[Any, Any]]:
 def find_interference(d: AssemblyDocument, min_volume: float = 0.01,
                       budget: float = 45.0, start: int = 0,
                       allow: Any = None, progress=None,
-                      cancelled=None, pair_limit=None, focus=None) -> Dict[str, Any]:
+                      cancelled=None, pair_limit=None, focus=None,
+                      against=None, moved=None) -> Dict[str, Any]:
     """Which placed components share volume, and how much.
 
     The pairs whose boxes meet are numbered in a fixed order. A check
@@ -1566,6 +1613,11 @@ def find_interference(d: AssemblyDocument, min_volume: float = 0.01,
     one of any size can be finished. An overlap that matches a pair in
     ``allow`` is meant: it is reported apart and is not a fault. So is a
     library screw's thread in the hole tapped for it, under ``threads``.
+
+    ``focus`` (ids) keeps to the pairs one of them is in. With ``against``
+    (ids) the other has to be one of those. ``moved``, a location in the
+    assembly, tries the ones in ``focus`` there, as one, without moving
+    them: they are then only tested against the others.
     """
     from ..core.asmcheck import fasteners_in, in_thread
     from ..core.leaves import flat
@@ -1576,7 +1628,12 @@ def find_interference(d: AssemblyDocument, min_volume: float = 0.01,
     used = set()
     live = [o for o in d.active() if o.shape is not None and o.visible
             and not o.reference]
-    placed = {o.id: o.placed() for o in live}
+    placed = {o.id: o.placed().Moved(moved) if moved is not None
+              and o.id in focus else o.placed() for o in live}
+    if moved is not None:
+        against = {o.id for o in live} if against is None else set(against)
+        against -= set(focus)
+        screws = {}             # where a thread is, is where it was
     boxes = {i: kernel.bounding_box(s) for i, s in placed.items()
              if s is not None}
     names = {o.id: o.name for o in live}
@@ -1593,6 +1650,9 @@ def find_interference(d: AssemblyDocument, min_volume: float = 0.01,
         later = (ids[i + 1:] if focus is None or a in focus else
                  [ids[j] for j in selected if j > i])
         for b in later:
+            if against is not None and not (a in focus and b in against
+                                            or b in focus and a in against):
+                continue
             bb = boxes[b]
             if (ba[3] < bb[0] + 1e-6 or bb[3] < ba[0] + 1e-6
                     or ba[4] < bb[1] + 1e-6 or bb[4] < ba[1] + 1e-6
@@ -1664,7 +1724,7 @@ def find_interference(d: AssemblyDocument, min_volume: float = 0.01,
         else:
             # a sub-assembly is opened, to say which part of it, and to
             # know a screw in it for one
-            deep = None if (a, b) in within else _opened(
+            deep = None if (a, b) in within or moved is not None else _opened(
                 d, a, b, min_volume, opened)
             if deep:
                 faults = [x for x in deep if not any(

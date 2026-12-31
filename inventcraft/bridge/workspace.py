@@ -109,6 +109,9 @@ class Workspace:
     # what a handle starts with: the proxy routes by it ("d" is a headless
     # host's document, "g" one open in the app)
     PREFIX = "d"
+    # whether should_cancel and progress may be called from a thread beside
+    # the request: not in the window, where they turn its event loop
+    BESIDE = False
 
     def __init__(self) -> None:
         self.entries: Dict[str, Entry] = {}
