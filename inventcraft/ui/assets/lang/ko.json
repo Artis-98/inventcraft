@@ -5201,6 +5201,15 @@
 "Turn the wheel": "휠 돌리기",
 "Push, twist and tilt the cap": "캡을 밀고 비틀고 기울이십시오",
 "None found": "찾을 수 없음",
-"Window": "창"
+"Window": "창",
+"Buttons like": "버튼 배치 기준",
+"Orbit with": "궤도 버튼",
+"Pan with": "초점이동 버튼",
+"Pan with the left button": "왼쪽 버튼으로 초점이동",
+"Left button": "왼쪽 버튼",
+"Right button": "오른쪽 버튼",
+"Wheel button": "휠 버튼",
+"Wheel button with Shift": "Shift와 휠 버튼",
+"%s, following the system": "%s, 시스템 설정에 따름"
 }
 }

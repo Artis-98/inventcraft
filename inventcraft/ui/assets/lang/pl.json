@@ -5201,6 +5201,15 @@
 "Turn the wheel": "Obróć kółko",
 "Push, twist and tilt the cap": "Naciśnij, skręć i przechyl gałkę",
 "None found": "Nie znaleziono",
-"Window": "Okno"
+"Window": "Okno",
+"Buttons like": "Przyciski jak w",
+"Orbit with": "Obracanie widoku",
+"Pan with": "Przesuwanie widoku",
+"Pan with the left button": "Przesuwanie lewym przyciskiem",
+"Left button": "Lewy przycisk",
+"Right button": "Prawy przycisk",
+"Wheel button": "Przycisk kółka",
+"Wheel button with Shift": "Przycisk kółka z Shift",
+"%s, following the system": "%s, zgodnie z systemem"
 }
 }

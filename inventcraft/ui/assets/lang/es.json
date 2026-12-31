@@ -5201,6 +5201,15 @@
 "Turn the wheel": "Gire la rueda",
 "Push, twist and tilt the cap": "Empuje, gire e incline el mando",
 "None found": "No se encontró ninguno",
-"Window": "Ventana"
+"Window": "Ventana",
+"Buttons like": "Botones como",
+"Orbit with": "Orbitar con",
+"Pan with": "Encuadrar con",
+"Pan with the left button": "Encuadrar con el botón izquierdo",
+"Left button": "Botón izquierdo",
+"Right button": "Botón derecho",
+"Wheel button": "Botón de la rueda",
+"Wheel button with Shift": "Botón de la rueda con Mayús",
+"%s, following the system": "%s, según el sistema"
 }
 }

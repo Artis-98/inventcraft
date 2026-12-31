@@ -5201,6 +5201,15 @@
 "Turn the wheel": "Tournez la molette",
 "Push, twist and tilt the cap": "Poussez, tournez et inclinez le capuchon",
 "None found": "Aucune trouvée",
-"Window": "Fenêtre"
+"Window": "Fenêtre",
+"Buttons like": "Boutons comme",
+"Orbit with": "Orbite avec",
+"Pan with": "Panoramique avec",
+"Pan with the left button": "Panoramique avec le bouton gauche",
+"Left button": "Bouton gauche",
+"Right button": "Bouton droit",
+"Wheel button": "Bouton de la molette",
+"Wheel button with Shift": "Bouton de la molette avec Maj",
+"%s, following the system": "%s, selon le système"
 }
 }

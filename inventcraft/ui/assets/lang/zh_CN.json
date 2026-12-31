@@ -5201,6 +5201,15 @@
 "Turn the wheel": "转动滚轮",
 "Push, twist and tilt the cap": "推、转动并倾斜控制帽",
 "None found": "未找到",
-"Window": "窗口"
+"Window": "窗口",
+"Buttons like": "按键方式同",
+"Orbit with": "环绕按键",
+"Pan with": "平移按键",
+"Pan with the left button": "用左键平移",
+"Left button": "左键",
+"Right button": "右键",
+"Wheel button": "滚轮键",
+"Wheel button with Shift": "滚轮键加 Shift",
+"%s, following the system": "%s，跟随系统"
 }
 }
