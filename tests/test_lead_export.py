@@ -28,7 +28,9 @@ def plate(cam, window=None, size=(80, 50), concave=False):
             sketch.add_line(a, b)
     else:
         sketch.add_rectangle((0, 0), size)
-    if isinstance(window, tuple):
+    if window == "slot":
+        sketch.add_slot((25, 25), (55, 25), 8)
+    elif isinstance(window, tuple):
         x, y = ((v - w) / 2 for v, w in zip(size, window))
         sketch.add_rectangle((x, y), (x + window[0], y + window[1]))
     elif window:
@@ -78,6 +80,20 @@ class Leads(unittest.TestCase):
                 self.assertNotEqual(p[0], p[1])
                 self.assertEqual(p[:2], p[-1:-3:-1])
         return code
+
+    def test_rotated_leads(self):
+        for shape in ((40, 30), "slot", 12):
+            cam = fixture(shape)
+            cam.lead_length = "3"
+            missing = []
+            for angle in range(0, 360, 3):
+                cam.parts[0].rotation = angle
+                report = cam.sheet_toolpath()
+                if len(report.cuts) != 2 or any(c.lead_in is None or c.lead_out is None
+                                               for c in report.cuts):
+                    missing.append(angle)
+            with self.subTest(shape=shape):
+                self.assertEqual(missing, [])
 
     def test_previous_programs(self):
         cam = fixture(12)

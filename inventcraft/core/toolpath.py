@@ -389,7 +389,7 @@ def _lead_stock(jobs):
     return material
 
 
-def _lead_clear(a, b, radius, bounds, material):
+def _lead_clear(a, b, radius, bounds, material, tolerance=2e-7):
     """An entire straight sweep stays in scrap if its centre starts there
     and never comes closer than one tool radius to any material boundary."""
     from OCP.BRepClass import BRepClass_FaceClassifier
@@ -414,7 +414,7 @@ def _lead_clear(a, b, radius, bounds, material):
             distance = kernel.distance_between(line, wire)
             # OCC expands placement boxes by its confusion tolerance (1e-7
             # mm). Allow that noise at tangency, well below a G-code digit.
-            if not math.isfinite(distance) or distance < radius - 2e-7:
+            if not math.isfinite(distance) or distance < radius - tolerance:
                 return False
             state = BRepClass_FaceClassifier(face, point, 1e-8).State()
             if state not in (TopAbs_IN, TopAbs_OUT):
@@ -484,7 +484,9 @@ def _try_joins(cut, length, radius, stock, material):
                 if emitted == rounded:
                     break
                 if (_lead_clear(start, end, radius, bounds, material) and
-                        _lead_clear(rounded, emitted, radius, bounds, material)):
+                        # Allow one output digit only on the rounded path.
+                        _lead_clear(rounded, emitted, radius, bounds, material,
+                                    tolerance=.001)):
                     cut.lead_in = segment(end, start)
                     cut.lead_out = segment(start, end)
                     cut.first_edge = i
