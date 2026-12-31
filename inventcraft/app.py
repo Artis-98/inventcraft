@@ -533,6 +533,12 @@ def main(argv=None) -> int:
         except Exception:
             pass
 
+    # the first start ever is in the computer's own language, when there is
+    # a table for it (GitHub #193); Quick Setup shows it, to be changed
+    if first_start:
+        from .ui import i18n
+        user_prefs.prefs().language = i18n.system_language()
+
     # The colour scheme, and the user's own colours in it, go on before
     # anything is built with them: a few modules take a colour as they load.
     from .ui import icons, theme
