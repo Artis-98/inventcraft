@@ -625,23 +625,20 @@ class CamDocument:
         jobs = [Job(part_id=p.id, name=p.label, profile=p.profile,
                     position=(p.position[0], p.position[1]),
                     rotation=p.rotation, mirror=p.mirror, sides=dict(p.sides))
-                for p in self.on_sheet() if p.profile is not None]
+                for p in self.on_sheet()]
         lead = _number(self.lead_length, self.scope(), float("nan")) \
             if str(self.lead_length).strip() else 0.0
         if lead < 0:
             lead = 0.0
         report = toolpath.generate(jobs, self.tool(), self.stock(), lead)
-        # A failed part never reaches generate(). Keep it in the export
-        # checks so writing only the remaining cuts needs explicit consent.
+        # Missing profiles prevent added motion on this sheet. Writing
+        # only the known contours still requires explicit consent.
         for part in self.on_sheet():
             if part.profile is None:
                 error = part.error or "no cutting profile"
                 if part.label not in error:
                     error = "%s: %s" % (part.label, error)
                 report.errors.append(error)
-                if lead and not report.lead_error:
-                    report.lead_error = "Cannot check lead clearance: " + error
-                    report.errors.append(report.lead_error)
         return report
 
     def _resolve_cut_face(self, placed: PlacedPart, report: CamReport) -> None:

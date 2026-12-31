@@ -247,6 +247,27 @@ class Leads(unittest.TestCase):
                 with patch("builtins.open", mock_open()), self.assertRaises(FileFormatError):
                     export("blocked", force=True)
 
+    def test_forced_missing_profile(self):
+        cam = fixture(12)
+        second = plate(cam)
+        cam.move_part(second.id, (300, 150))
+        missing = plate(cam)
+        cam.move_part(missing.id, (450, 150))
+        cam.rebuild()
+        missing.profile = None
+        missing.error = "no flat face"
+        for lead in (0, 3):
+            cam.lead_length = str(lead)
+            for kind in ("gcode", "dxf"):
+                with patch("builtins.open", mock_open()) as writer:
+                    with self.assertRaisesRegex(FileFormatError, "no flat face"):
+                        cam.export_all(kind, "preview." + kind)
+                    writer.assert_not_called()
+        original = self.exports(cam, 0, force=True)
+        self.assertEqual(len(paths(original[0])), 3)
+        self.assertEqual(original, self.exports(cam, 3, force=True))
+        self.assertEqual(sum("lead omitted" in w for w in cam.sheet_toolpath().warnings), 3)
+
     def test_invalid_lead_before_any_write(self):
         cam = fixture(12)
         second = plate(cam)
