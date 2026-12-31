@@ -3582,6 +3582,7 @@ class MainWindow(QtWidgets.QMainWindow):
             "arc": lambda: self._last_tool(self.arc_button),
             "rectangle": lambda: self._last_tool(self.rect_button),
             "dimension": lambda: self.set_sketch_tool("dimension"),
+            "slice_graphics": self._swap_slice,
             "show_constraints": lambda: self._show_constraints(True),
             "hide_constraints": lambda: self._show_constraints(False),
             "place": self._place_shortcut,
@@ -9188,6 +9189,12 @@ class MainWindow(QtWidgets.QMainWindow):
         project.triggered.connect(self.project_geometry)
         menu.addAction(icons.icon("export_dxf", 16), "Export Sketch as DXF"
                        ).triggered.connect(self.export_sketch_dxf)
+        # the same switch as the button on the status bar, and F7
+        cut = menu.addAction(icons.icon("section", 16), "Slice Graphics")
+        cut.setCheckable(True)
+        cut.setChecked(self.slice_btn.isChecked())
+        cut.setToolTip("Cut the part away in front of the sketch")
+        cut.toggled.connect(self.slice_btn.setChecked)
         menu.addSeparator()
         menu.addAction(icons.icon("finish", 16),
                        "Finish Sketch").triggered.connect(self.finish_sketch)
@@ -9291,6 +9298,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.all_constraints_btn.setChecked(on)
         if not on:
             self.editor.hide_constraints()
+
+    def _swap_slice(self) -> None:
+        if self.editor.active:
+            self.slice_btn.toggle()
 
     def _swap_driven(self) -> None:
         ed = self.editor
@@ -9418,8 +9429,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.dim_display_btn.setMenu(menu)
         row.addWidget(self.dim_display_btn)
 
-        self.slice_btn = toggle("section", "Slice Graphics: cut the part away "
-                                "in front of the sketch", False,
+        self.slice_btn = toggle("section", "Slice Graphics (F7): cut the part "
+                                "away in front of the sketch", False,
                                 self.set_slice_graphics)
         # On the left, under the start of the view, where a hand already is:
         # out at the right end of a wide screen they were a long way to go
