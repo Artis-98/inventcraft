@@ -108,6 +108,8 @@ def serve() -> int:
         """What a long request can ask of the process around it: has the
         server said stop, and tell the server how far it has got."""
 
+        BESIDE = True
+
         def __init__(self) -> None:
             super().__init__()
             self.stop = threading.Event()

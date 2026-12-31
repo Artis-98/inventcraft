@@ -2501,8 +2501,8 @@ def model_annotation(action: str = "list", doc: str = "",
 
 
 @server.tool(annotations=CHANGE)
-def simulate(action: str = "run", doc: str = "", study: str = "",
-             kind: str = "",
+async def simulate(ctx: Context, action: str = "run", doc: str = "",
+             study: str = "", kind: str = "",
              supports: Optional[List[Dict[str, Any]]] = None,
              loads: Optional[List[Dict[str, Any]]] = None,
              settings: Optional[Dict[str, Any]] = None,
@@ -2539,16 +2539,14 @@ def simulate(action: str = "run", doc: str = "", study: str = "",
 
     Set materials first. But for contact, touching parts count as fully
     welded. Read ic://guide/simulation before trusting a number."""
-    result = _call("simulate", action=action, doc=doc or None, study=study,
-                   kind=kind, supports=supports, loads=loads,
-                   settings=settings, gravity=gravity,
-                   fineness=fineness, refine=refine, leave_out=leave_out,
-                   show=show, view=view, scale=scale,
-                   width=min(int(width), safety.MAX_IMAGE_SIDE),
-                   height=min(int(height), safety.MAX_IMAGE_SIDE),
-                   picture_too=picture,
-                   expected_revision=None if action == "list"
-                   else _changing(doc))
+    result = await _long(
+        ctx, "simulate", action=action, doc=doc or None, study=study,
+        kind=kind, supports=supports, loads=loads, settings=settings,
+        gravity=gravity, fineness=fineness, refine=refine,
+        leave_out=leave_out, show=show, view=view, scale=scale,
+        width=min(int(width), safety.MAX_IMAGE_SIDE),
+        height=min(int(height), safety.MAX_IMAGE_SIDE), picture_too=picture,
+        expected_revision=None if action == "list" else _changing(doc))
     if isinstance(result, dict) and "png_base64" in result:
         return _picture(result)
     return result
