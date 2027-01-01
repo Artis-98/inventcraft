@@ -530,9 +530,8 @@ def read(path: str) -> CadFile:
         raise CadError("the DXF is broken and cannot be read") from exc
 
 
-IDW = ("an .idw is Autodesk's own kind of file, which only Inventor opens. "
-       "In Inventor, save the drawing as an Inventor Drawing of the type "
-       ".dwg, and load that")
+IDW = ("only Inventor opens an .idw. In Inventor, save the drawing as an "
+       "Inventor Drawing of the type .dwg, and load that")
 
 _CODEPAGES = re.compile(r"ansi_(\d{3,4})", re.I)
 
