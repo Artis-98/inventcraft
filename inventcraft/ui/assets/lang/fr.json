@@ -1,6 +1,12 @@
 {
 "name": "Français",
 "strings": {
+    "Set Elephant foot to 0 mm to export face colours.": "Pour exporter les couleurs des faces, réglez le pied d’éléphant sur 0 mm.",
+    "Face Appearance...": "Apparence de la face...",
+    "Clear Face Appearance": "Retirer l’apparence de la face",
+    "Face appearance: %s": "Apparence de la face : %s",
+    "From body": "Du corps",
+    "Face not found for appearance: %s": "Face introuvable pour l’apparence : %s",
     "Typical length": "Longueur typique",
     "Typical height": "Hauteur typique",
     "Ball Screw": "Vis à billes",

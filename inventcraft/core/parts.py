@@ -210,15 +210,21 @@ def _looks_in(document) -> Tuple[Any, Optional[BodyLooks]]:
     """(the look of a part, its solids' own where they differ)."""
     whole = document.material_appearance
     if not (getattr(document, "body_colours", None)
-            or getattr(document, "body_appearances", None)):
+            or getattr(document, "body_appearances", None)
+            or getattr(document, "face_appearances", None)):
         return whole, None
     bodies = [b.name for b in document.bodies if b.valid]
     # what the slicer reads in a solid is not in the part's body
     bodies = [n for n in bodies if not document.is_print_area(n)] or bodies
-    looks = [document.look_of(n) for n in bodies]
+    from . import facepaint
+    overrides = facepaint.resolve(document)[0]
+    looks = [facepaint.decorated(document.look_of(n), overrides.get(n))
+             for n in bodies]
     if not looks:
         return whole, None
-    if all(look == looks[0] for look in looks):
+    if overrides and len(looks) == 1:
+        return looks[0], BodyLooks(looks, bodies, looks[0])
+    if not overrides and all(look == looks[0] for look in looks):
         return looks[0], None
     return whole, BodyLooks(looks, bodies, whole)
 
@@ -314,7 +320,7 @@ class PartLibrary:
                 geometry.get("material") or "Generic")).appearance,
                 geometry.get("looks"))
             if geometry.get("body_colours") or \
-                    geometry.get("body_appearances"):
+                    geometry.get("body_appearances") or geometry.get("face_appearances"):
                 # which piece of the body is which solid, only the part
                 # built knows; its file mostly holds that ready made
                 from .document import Document

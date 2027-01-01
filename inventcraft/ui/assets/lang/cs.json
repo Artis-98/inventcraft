@@ -1,6 +1,12 @@
 {
   "name": "Čeština",
   "strings": {
+    "Set Elephant foot to 0 mm to export face colours.": "Pro export barev ploch nastavte sloní nohu na 0 mm.",
+    "Face Appearance...": "Vzhled plochy...",
+    "Clear Face Appearance": "Odebrat vzhled plochy",
+    "Face appearance: %s": "Vzhled plochy: %s",
+    "From body": "Podle tělesa",
+    "Face not found for appearance: %s": "Pro vzhled %s nebyla nalezena plocha",
     "Typical length": "Typická délka",
     "Typical height": "Typická výška",
     "Ball Screw": "Kuličkový šroub",

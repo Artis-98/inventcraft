@@ -213,7 +213,13 @@ class PrintDialog(QtWidgets.QDialog):
         parts = threemf.pieces_of(document) if hasattr(
             document, "coloured_bodies") else []
         colour = parts[0][2] if len(parts) == 1 else None
-        if len(parts) > 1 or threemf.has_settings(parts):
+        painted = any(len(p) > 3 and p[3].get("face_colours") for p in parts)
+        # Chamfering changes the face indices used for triangle colours.
+        if painted and self.foot.value():
+            QtWidgets.QMessageBox.warning(
+                self, "Export 3MF", "Set Elephant foot to 0 mm to export face colours.")
+            return []
+        if len(parts) > 1 or painted:
             # a multi-material part: each plate copy is its bodies, each
             # in its own colour
             written = self._export_bodies(path, plates, parts, up)
@@ -252,7 +258,7 @@ class PrintDialog(QtWidgets.QDialog):
                                                         placed.y, 0.0)),
                                 colour) + ((dict(own, group="%s %d" % (
                                     self.name(), placed.copy + 1)),)
-                                    if special else ()))
+                                    if special else (own,) if own else ()))
             target = path if len(plates) == 1 else "%s plate %d%s" % (
                 base, i + 1, ext or ".3mf")
             written.append(threemf.write(target, out))

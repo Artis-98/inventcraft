@@ -3152,7 +3152,19 @@ class MainWindow(QtWidgets.QMainWindow):
         known = {b.name for b in getattr(self.document, "bodies", [])}
         return [n for n in names if n in known]
 
+    def _colour_faces(self, faces, name):
+        if self.document.set_face_appearance(faces, name):
+            self._material_changed()
+            self.status_message.setStyleSheet("")
+            self.status_message.setText(
+                i18n.tr("Face appearance: %s") % (name or i18n.tr("From body")))
+
     def set_appearance(self, name: str) -> None:
+        if self.in_part and not self.editor.active:
+            faces = self.viewport.selected_faces()
+            if faces:
+                self._colour_faces(faces, name)
+                return
         bodies = self._picked_bodies()
         if bodies:
             # Inventor's way: with solids picked, their look changes and the
@@ -3236,7 +3248,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.refresh_tabs()     # the star of a part with a tab of its own
         self.update_title()
 
-    def browse_materials(self, appearance: bool = False) -> None:
+    def browse_materials(self, appearance: bool = False, faces=()) -> None:
         document = self._material_target()
         current = ""
         if document is not None:
@@ -3245,7 +3257,8 @@ class MainWindow(QtWidgets.QMainWindow):
         dialog = MaterialBrowser(self, appearance, current)
         dialog.chosen.connect(
             lambda name, is_appearance:
-            self.set_appearance(name) if is_appearance
+            self._colour_faces(faces, name) if is_appearance and faces
+            else self.set_appearance(name) if is_appearance
             else self.set_material(name))
         dialog.exec()
         if dialog.edited and document is not None:
@@ -7254,12 +7267,14 @@ class MainWindow(QtWidgets.QMainWindow):
         looks = getattr(document, "body_appearances", None) or {}
         quilts = [(q.shape, C.surface) for q in
                   getattr(document, "quilts", None) or [] if q.valid]
+        faces = list(document.painted_faces()) if getattr(
+            document, "face_appearances", None) else []
         if not own and not looks:
-            return quilts
+            return quilts + faces
         # a colour of its own, or its own appearance's (Save Copy As Part)
         return [(b.shape, document.colour_of(b.name))
                 for b in document.bodies
-                if b.valid and (b.name in own or b.name in looks)] + quilts
+                if b.valid and (b.name in own or b.name in looks)] + quilts + faces
 
     def _body_textures(self):
         """Solids with an appearance of their own that has a picture, for
@@ -7271,6 +7286,14 @@ class MainWindow(QtWidgets.QMainWindow):
         if separate.mode_of(document):
             return []
         looks = getattr(document, "body_appearances", None) or {}
+        if getattr(document, "face_appearances", None):
+            from ..core import facepaint
+            overrides = facepaint.resolve(document)[0]
+            return [(piece, look) for b in document.bodies
+                    if b.valid and b.name not in document.hidden_bodies
+                    for piece, look in facepaint.pieces(b.shape, facepaint.decorated(
+                        document.look_of(b.name), overrides.get(b.name)))
+                    if look.pictured]
         out = []
         for b in getattr(document, "bodies", []) or []:
             if not b.valid or b.name not in looks:
@@ -11463,6 +11486,11 @@ class MainWindow(QtWidgets.QMainWindow):
                 normal.setEnabled(flat)
                 normal.setToolTip("Look straight at this face")
                 normal.triggered.connect(self.normal_to_selected_face)
+
+                paint = menu.addAction(i18n.tr("Face Appearance..."))
+                paint.triggered.connect(lambda: self.browse_materials(True, faces))
+                clear = menu.addAction(i18n.tr("Clear Face Appearance"))
+                clear.triggered.connect(lambda: self._colour_faces(faces, ""))
 
                 export = menu.addAction(icons.icon("export_dxf", 16),
                                         "Export Face as DXF...")

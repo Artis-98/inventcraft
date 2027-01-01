@@ -1,6 +1,12 @@
 {
 "name": "Español",
 "strings": {
+    "Set Elephant foot to 0 mm to export face colours.": "Para exportar los colores de las caras, ajuste el pie de elefante a 0 mm.",
+    "Face Appearance...": "Aspecto de cara...",
+    "Clear Face Appearance": "Quitar aspecto de cara",
+    "Face appearance: %s": "Aspecto de cara: %s",
+    "From body": "Del cuerpo",
+    "Face not found for appearance: %s": "No se encontró la cara para el aspecto: %s",
     "Typical length": "Longitud típica",
     "Typical height": "Altura típica",
     "Ball Screw": "Husillo de bolas",

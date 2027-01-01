@@ -1,6 +1,12 @@
 {
 "name": "Русский",
 "strings": {
+    "Set Elephant foot to 0 mm to export face colours.": "Чтобы экспортировать цвета граней, установите «Слоновью ногу» на 0 мм.",
+    "Face Appearance...": "Внешний вид грани...",
+    "Clear Face Appearance": "Сбросить внешний вид грани",
+    "Face appearance: %s": "Внешний вид грани: %s",
+    "From body": "От тела",
+    "Face not found for appearance: %s": "Не найдена грань для внешнего вида: %s",
     "Typical length": "Типовая длина",
     "Typical height": "Типовая высота",
     "Ball Screw": "Шариковый винт",

@@ -84,7 +84,7 @@ def _groups(parts) -> List[Tuple[str, List[int]]]:
 
 
 def has_settings(parts) -> bool:
-    return any(len(p) > 3 and set(p[3]) - {"group"} for p in parts)
+    return any(len(p) > 3 and set(p[3]) - {"group", "face_colours"} for p in parts)
 
 
 def settings_xml(parts, title: str = "Part") -> str:
@@ -136,7 +136,21 @@ def _materials(w, colours: Sequence[str]) -> None:
     w('  </basematerials>\n')
 
 
-def _mesh(w, number: int, name: str, colour: int, points, tris) -> None:
+def _indexed(shape, deflection, palette, overrides, angle=0.3):
+    numbers = [] if overrides else None
+    points, tris = printing.indexed(shape, deflection, angle, face_numbers=numbers)
+    if not overrides:
+        return points, tris, None
+    indices = {}
+    for face, value in overrides.items():
+        c = _colour(value)
+        if c not in palette:
+            palette.append(c)
+        indices[face] = palette.index(c)
+    return points, tris, [indices.get(n) for n in numbers]
+
+
+def _mesh(w, number: int, name: str, colour: int, points, tris, paint=None) -> None:
     w('  <object id="%d" type="model" name=%s pid="1" pindex="%d">\n'
       % (number, quoteattr(name), colour))
     w('   <mesh>\n    <vertices>\n')
@@ -144,8 +158,10 @@ def _mesh(w, number: int, name: str, colour: int, points, tris) -> None:
         w('     <vertex x="%s" y="%s" z="%s"/>\n'
           % (_num(x), _num(y), _num(z)))
     w('    </vertices>\n    <triangles>\n')
-    for a, b, c in tris:
-        w('     <triangle v1="%d" v2="%d" v3="%d"/>\n' % (a, b, c))
+    for i, (a, b, c) in enumerate(tris):
+        prop = '' if paint is None or paint[i] is None else (
+            ' pid="1" p1="%d"' % paint[i])
+        w('     <triangle v1="%d" v2="%d" v3="%d"%s/>\n' % (a, b, c, prop))
     w('    </triangles>\n   </mesh>\n  </object>\n')
 
 
@@ -166,10 +182,15 @@ def model_xml(parts: Sequence[Tuple[str, object, Optional[str]]],
     # 3MF gets shared and a folder says whose computer it was
     _head(w, os.path.splitext(os.path.basename(source))[0])
     w(' <resources>\n')
+    overrides = [p[3].get("face_colours", {}) if len(p) > 3 else {} for p in parts]
+    for faces in overrides:
+        for value in faces.values():
+            if _colour(value) not in colours:
+                colours.append(_colour(value))
     _materials(w, colours)
     for k, (name, shape, colour) in enumerate(p[:3] for p in parts):
-        points, tris = printing.indexed(shape, deflection)
-        _mesh(w, k + 2, name, colours.index(_colour(colour)), points, tris)
+        mesh = _indexed(shape, deflection, colours, overrides[k])
+        _mesh(w, k + 2, name, colours.index(_colour(colour)), *mesh)
     build = list(range(2, len(parts) + 2))
     if grouped:
         # each part one object, made of its solids and its areas
@@ -251,11 +272,13 @@ def write_assembly(path: str, document, deflection: float = 0.05,
             # every program turns the triangles of a mirrored one round
             own, turn, move = shape, np.eye(3), np.zeros(3)
         turn, move = laid @ turn, laid @ move
-        bucket = held.setdefault((hash(own), colour, called), [])
+        overrides = {i: look.colour for i, look in
+                     getattr(item["look"], "faces", {}).items()}
+        bucket = held.setdefault((hash(own), colour, called, tuple(overrides.items())), [])
         number = next((n for s, n in bucket if s.IsEqual(own)), None)
         if number is None:
             try:
-                points, tris = printing.indexed(own, deflection, angle)
+                points, tris, paint = _indexed(own, deflection, colours, overrides, angle)
             except ValueError:
                 continue            # no faces, so nothing a mesh can hold
             if not len(tris):
@@ -266,7 +289,7 @@ def write_assembly(path: str, document, deflection: float = 0.05,
             if colour not in colours:
                 colours.append(colour)
             number = len(meshes)
-            meshes.append((called, colour, points, tris))
+            meshes.append((called, colour, points, tris, paint))
             bucket.append((own, number))
         placed.append((names, number, turn, move))
         low.append((meshes[number][2] @ turn.T + move).min(axis=0))
@@ -277,8 +300,8 @@ def write_assembly(path: str, document, deflection: float = 0.05,
     _head(w, document.title or "Assembly")
     w(' <resources>\n')
     _materials(w, colours)
-    for i, (name, colour, points, tris) in enumerate(meshes):
-        _mesh(w, i + 2, name, colours.index(colour), points, tris)
+    for i, (name, colour, points, tris, paint) in enumerate(meshes):
+        _mesh(w, i + 2, name, colours.index(colour), points, tris, paint)
     last = len(meshes) + 1
 
     def made_of(name, members) -> int:
@@ -371,6 +394,14 @@ def pieces_of(document) -> List[Tuple]:
         found = [p for p in pieces() if p[1] is not None]
     else:
         found = exportall._parts(document)
+    if getattr(document, "face_appearances", None):
+        from . import facepaint
+        overrides = facepaint.resolve(document)[0]
+        for i, p in enumerate(found):
+            if p[0] in overrides:
+                colours = {k: v.colour for k, v in overrides[p[0]].items()}
+                settings = dict(p[3]) if len(p) > 3 else {}
+                found[i] = tuple(p[:3]) + (dict(settings, face_colours=colours),)
     names = names_of(document)
     return [(names.get(p[0], p[0]),) + tuple(p[1:]) for p in found]
 

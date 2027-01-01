@@ -716,6 +716,7 @@ class Document:
         # an appearance of its own per solid, by body name, textures and
         # all: what Save Copy As Part keeps of each component's look
         self.body_appearances: Dict[str, str] = {}
+        self.face_appearances = []
         # appearances this file came with (materials.carried)
         self.own_looks: Dict[str, Any] = {}
         # geometry kept inside this file, by key: the bodies of Stored Body
@@ -1454,6 +1455,12 @@ class Document:
         paramlink.refresh(self)
         report = self._rebuild_tree()
         self._wall_warnings(report)
+        if self.face_appearances:
+            from . import facepaint
+            for name in facepaint.resolve(self)[1]:
+                message = "Face not found for appearance: %s" % name
+                if message not in report.warnings:
+                    report.warnings.append(message)
         for problem in paramlink.problems(self):
             if problem not in report.warnings:
                 report.warnings.append(problem)
@@ -2358,6 +2365,19 @@ class Document:
     def density(self, value: float) -> None:
         self._density_override = max(0.0, float(value))
 
+    def set_face_appearance(self, faces, name):
+        from . import facepaint
+        return facepaint.assign(self, faces, name)
+
+    def painted_faces(self):
+        from . import facepaint
+        looks = facepaint.resolve(self)[0]
+        for body in self.bodies:
+            if body.name in looks:
+                faces = kernel.faces(body.shape)
+                for i, look in looks[body.name].items():
+                    yield faces[i], look
+
     def colour_of(self, body: str) -> str:
         """A solid's colour: its own, its own appearance's, else the
         part's appearance."""
@@ -2403,7 +2423,8 @@ class Document:
         """The looks in use that are not as they ship, for the file."""
         lib = materials.library()
         names = {self.appearance or lib.material(self.material).appearance,
-                 *self.body_appearances.values()}
+                 *self.body_appearances.values(),
+                 *(r["name"] for r in self.face_appearances)}
         return {**{k: v for k, v in self.own_looks.items() if k in names},
                 **lib.to_carry(names)}
 
@@ -2559,6 +2580,7 @@ class Document:
                                 self.print_areas.items()}}
                if self.print_areas else {}),
             "body_appearances": dict(self.body_appearances),
+            **({"face_appearances": self.face_appearances} if self.face_appearances else {}),
             **({"looks": looks} if (looks := self._looks_carried()) else {}),
             # written so a file still weighs the right thing on a machine
             # whose library does not have this material
@@ -2622,6 +2644,7 @@ class Document:
                              (data.get("body_colours") or {}).items()}
         self.body_appearances = {str(k): str(v) for k, v in
                                  (data.get("body_appearances") or {}).items()}
+        self.face_appearances = list(data.get("face_appearances") or [])
         self.own_looks = dict(data.get("looks") or {})
         self._density_override = None
         stored = data.get("density")
