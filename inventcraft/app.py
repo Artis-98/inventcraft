@@ -581,6 +581,13 @@ def main(argv=None) -> int:
     if splash is not None:
         splash.message("Building the workspace")
     window = MainWindow()
+    # should it ever stop answering, where it stood is in hang.log
+    from .core import hanglog
+    watch = hanglog.Watch()
+    alive = QtCore.QTimer(window)
+    alive.timeout.connect(watch.beat)
+    alive.start(1000)
+    watch.start()
     # start maximised, like every other CAD package - and it avoids the
     # viewport being sized before the window manager has settled
     window.showMaximized()
@@ -619,7 +626,10 @@ def main(argv=None) -> int:
                     window.open_path(path))
             break
 
-    return app.exec()
+    try:
+        return app.exec()
+    finally:
+        watch.stop()
 
 
 if __name__ == "__main__":

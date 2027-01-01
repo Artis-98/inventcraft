@@ -7,6 +7,7 @@ import copy
 import math
 import os
 import sys
+import time
 from typing import Any, Callable, Dict, List, Optional, Tuple  # noqa: F401
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -45,7 +46,7 @@ from ..core import rules as core_rules
 from ..core import document as core_document
 from ..core import ahead as core_ahead
 from ..core import mesh as mesh_core
-from ..core import sections, stepimport, undostep, unsaved, workers
+from ..core import hanglog, sections, stepimport, undostep, unsaved, workers
 from .rules_ui import CODE_STARTER, RulesPanel, open_form
 from .assembly_ui import AssemblyController
 from .browser import ModelBrowser
@@ -361,7 +362,14 @@ class _HoldInput(QtCore.QObject):
     view keeps its middle and right buttons and the wheel, which only move
     the camera; its left button, which selects, waits with the rest.
     Anything marked inventcraft_live, an icLogic form, keeps all of its input.
+
+    So does a question, and a window that opens during the wait and has to
+    be answered before anything else. Held back, it could not even be
+    closed, and the wait under it cannot end before it is: clicks went
+    nowhere for good, long after the worker had answered.
     """
+
+    LONG = 20.0         # seconds of holding clicks back that go in the log
 
     BLOCKED = (
         QtCore.QEvent.MouseButtonPress, QtCore.QEvent.MouseButtonRelease,
@@ -374,10 +382,19 @@ class _HoldInput(QtCore.QObject):
     def __init__(self, viewport) -> None:
         super().__init__()
         self.viewport = viewport
+        self._since = time.monotonic()
+        self._noted = False
+        # open before the wait, and what it is about may be the model
+        self._before = [w for w in QtWidgets.QApplication.topLevelWidgets()
+                        if w.isVisible() and w.isModal()]
 
     def _live(self, widget) -> bool:
         while widget is not None:
-            if widget.property("inventcraft_live"):
+            if widget.property("inventcraft_live") \
+                    or isinstance(widget, QtWidgets.QMessageBox):
+                return True
+            if widget.isWindow() and widget.isModal() \
+                    and not any(widget is w for w in self._before):
                 return True
             widget = widget.parentWidget() if isinstance(
                 widget, QtWidgets.QWidget) else None
@@ -388,6 +405,13 @@ class _HoldInput(QtCore.QObject):
         if kind not in self.BLOCKED:
             return False
         if kind == QtCore.QEvent.Close:
+            # the system's window comes first, then the widget in it
+            widget = obj if isinstance(obj, QtWidgets.QWidget) else next(
+                (w for w in QtWidgets.QApplication.topLevelWidgets()
+                 if w.windowHandle() is obj), None)
+            if self._live(widget):
+                return False
+            self._held()
             event.ignore()
             return True
         if not isinstance(obj, QtWidgets.QWidget):
@@ -398,7 +422,19 @@ class _HoldInput(QtCore.QObject):
                 QtCore.QEvent.MouseButtonPress,
                 QtCore.QEvent.MouseButtonRelease):
             return event.button() == QtCore.Qt.LeftButton
+        if kind == QtCore.QEvent.MouseButtonPress:
+            self._held()
         return True
+
+    def _held(self) -> None:
+        """Somebody clicks, or closes, and nothing happens: after a while
+        that is a hang to them, and is written down as one."""
+        waited = time.monotonic() - self._since
+        if waited > self.LONG and not self._noted:
+            self._noted = True
+            hanglog.note("a click was held back: waiting for a worker for "
+                         "%d seconds" % waited)
+
 
 class StatusLabel(QtWidgets.QLabel):
     """The status bar's words.  The colour of a warning goes with the
@@ -553,6 +589,7 @@ class MainWindow(QtWidgets.QMainWindow):
             lambda _=0: self.doc_buttons.show_over(not self.on_start_page))
 
         self._closing_for_update = False
+        self._closing = False       # the question about it is up
         self.updater = updater.UpdateController(self)
         # unsaved work, kept in case the program goes down
         from .recovery_ui import RecoveryController
@@ -11291,6 +11328,10 @@ class MainWindow(QtWidgets.QMainWindow):
         try:
             if not future.done():
                 loop.exec()
+            if not future.done():
+                # the program is ending, which ends every loop: waiting on
+                # without one would stand still for as long as it takes
+                raise workers.WorkerLost("closed while waiting for a worker")
         finally:
             busy.stop()
             app.removeEventFilter(hold)
@@ -12853,6 +12894,18 @@ class MainWindow(QtWidgets.QMainWindow):
         return True
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
+        if self._closing:
+            # asked already: a second question over the first one helps
+            # nobody, and the system can ask to close again any time
+            event.ignore()
+            return
+        self._closing = True
+        try:
+            self._close_if_wanted(event)
+        finally:
+            self._closing = False
+
+    def _close_if_wanted(self, event) -> None:
         # Restarting for an update has already asked about unsaved work,
         # and asking twice would be its own small insult.
         if self._closing_for_update or self._confirm_discard():
