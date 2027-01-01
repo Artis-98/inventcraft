@@ -62,7 +62,7 @@ def beam(ws):
 
 simulation_ops_every = getattr(simulation_ops, "_Watch", None)
 if simulation_ops_every is not None:
-    simulation_ops_every.EVERY = 0.5
+    simulation_ops_every.EVERY = 0.02      # a quick machine is done in 0.5
 
 for beside, name in ((True, "a host of its own"), (False, "in the window")):
     print(name)

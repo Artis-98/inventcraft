@@ -603,7 +603,7 @@ class _Watch:
 
     def _beside(self) -> None:
         told = time.monotonic()
-        while not self.over.wait(0.3):
+        while not self.over.wait(min(0.3, self.EVERY)):
             self.ask()
             if time.monotonic() - told >= self.EVERY:
                 told = time.monotonic()
