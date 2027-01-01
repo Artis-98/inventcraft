@@ -433,6 +433,7 @@ class SketchEditor(QtCore.QObject):
 
         self._pending: List[Tuple[float, float]] = []
         self._cursor: Tuple[float, float] = (0.0, 0.0)
+        self._snap_suspended = False
         self._snap_info = ""
         self._chain_from: Optional[int] = None
 
@@ -1199,6 +1200,19 @@ class SketchEditor(QtCore.QObject):
                         dm = math.hypot(mid[0] - u, mid[1] - v)
                         if dm <= tol and dm * 0.8 < best_score:
                             best, best_score = ("midpoint", eid, mid), dm * 0.8
+                # Keep the midpoint glyph when it is also a quadrant.
+                r = ent.radius
+                for i, (dx, dy) in enumerate(((r, 0), (0, r), (-r, 0), (0, -r))):
+                    q = (c.x + dx, c.y + dy)
+                    dq = math.hypot(q[0] - u, q[1] - v)
+                    if dq > tol or dq * 0.8 >= best_score:
+                        continue
+                    if ent.kind == "arc":
+                        if mid is not None and math.dist(q, mid) < 1e-9:
+                            continue
+                        if not self.sketch.arc_contains_angle(eid, i * math.pi / 2):
+                            continue
+                    best, best_score = ("quadrant", eid, q), dq * 0.8
                 on = math.hypot(u - c.x, v - c.y)
                 if on > 1e-9:
                     k = ent.radius / on
@@ -1208,6 +1222,9 @@ class SketchEditor(QtCore.QObject):
                     # curve's worth of candidates, so it must not outrank a
                     # real point or midpoint within snap range
                     if dd <= tol and tol + dd < best_score:
+                        if ent.kind == "arc" and not self.sketch.arc_contains_angle(
+                                eid, math.atan2(v - c.y, u - c.x)):
+                            continue
                         best, best_score = ("on curve", eid, cand), tol + dd
 
         # the model's corners and edge midpoints, a touch behind the
@@ -1235,7 +1252,7 @@ class SketchEditor(QtCore.QObject):
         there should stay attached to it rather than merely starting at the
         same coordinates.
         """
-        if self.sketch is None:
+        if self.sketch is None or self._snap_suspended:
             return None
         tol = SNAP_PIXELS * self.viewport.pixel_scale()
 
@@ -1247,8 +1264,8 @@ class SketchEditor(QtCore.QObject):
             if kind in ("point", "centre", "origin"):
                 return ("point", oid, position) if oid in self.sketch.points \
                     else None
-            if kind == "midpoint":
-                return ("midpoint", oid, position)
+            if kind in ("midpoint", "quadrant"):
+                return (kind, oid, position)
             return ("entity", oid, position)
 
         best = None
@@ -1272,21 +1289,31 @@ class SketchEditor(QtCore.QObject):
         s = self.sketch
         from ..core import prefs as user_prefs
         wanted = {"point": "coincident", "midpoint": "midpoint",
-                  "entity": "on_curve"}.get(kind)
+                  "entity": "on_curve", "quadrant": "on_curve"}.get(kind)
         if wanted and not user_prefs.prefs().auto(wanted):
             return
         if kind == "point":
             if oid == point_id or oid not in s.points:
                 return
             s.add_constraint("coincident", points=[point_id, oid])
-        elif kind == "midpoint" and oid in s.entities:
+        elif kind in ("midpoint", "quadrant") and oid in s.entities:
             ent = s.entities[oid]
             if point_id in ent.points:
                 return
             if ent.kind == "line":
                 s.add_constraint("midpoint", points=[point_id], entities=[oid])
-            elif ent.kind == "arc":
+            elif ent.kind in ("arc", "circle"):
                 s.add_constraint("point_on", points=[point_id], entities=[oid])
+                # An arc midpoint can coincide with a quadrant too.
+                centre = s.points[ent.points[0]]
+                x, y = _position
+                if _auto_hv() and min(abs(x-centre.x), abs(y-centre.y)) < 1e-9:
+                    axis = "horizontal" if abs(y-centre.y) < 1e-9 else "vertical"
+                    cid = s.add_constraint(axis,
+                                           points=[point_id, centre.id])
+                    # a plumb line drawn to the centre has said so already
+                    if s.says_nothing_new(cid):
+                        s.remove_constraint(cid)
         elif kind == "entity" and oid in s.entities:
             ent = s.entities[oid]
             if point_id in ent.points:
@@ -1317,7 +1344,9 @@ class SketchEditor(QtCore.QObject):
         tol = SNAP_PIXELS * scale
         self._snap_info = ""
 
-        if modifiers & QtCore.Qt.AltModifier:
+        self._snap_suspended = bool(modifiers & QtCore.Qt.AltModifier)
+        if self._snap_suspended:
+            self._snap_hit = None
             return (u, v)   # Alt suspends every snap
 
         hit = self._snap_candidate(u, v, tol)
@@ -3286,8 +3315,13 @@ class SketchEditor(QtCore.QObject):
         eid = self.sketch.add_line(start, point)
         if _auto_hv():
             self.sketch.auto_constrain_new([eid], AXIS_SNAP_DEG)
-        self._attach(self._endpoint_of(eid, start), self._start_target)
-        self._attach(self._endpoint_of(eid, point), end_target)
+        ends = [(self._endpoint_of(eid, start), self._start_target),
+                (self._endpoint_of(eid, point), end_target)]
+        # the top of a circle last: what the other end is tied to may
+        # already hold it plumb with the centre
+        ends.sort(key=lambda end: bool(end[1]) and end[1][0] == "quadrant")
+        for pid, target in ends:
+            self._attach(pid, target)
         self._pending = [point]
         self._start_target = end_target
         self._touch()
@@ -6395,7 +6429,7 @@ class SketchEditor(QtCore.QObject):
                 self._draw_carried(cur)
             else:
                 discrete = (model or self._snap_info
-                            in ("point", "centre", "origin"))
+                            in ("point", "centre", "origin", "quadrant"))
                 vp.draw_point(self._to3d(cur), C.sketch_hover,
                               3.2 if discrete else 2.6, preview=True,
                               marker=(Aspect_TypeOfMarker.Aspect_TOM_O

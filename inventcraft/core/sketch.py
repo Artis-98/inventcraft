@@ -1925,6 +1925,28 @@ class Sketch:
                   sparsity=None) -> np.ndarray:
         return lstsq.jacobian(fn, x, r0, sparsity)
 
+    def says_nothing_new(self, cid: int) -> bool:
+        """Whether the other constraints already hold what ``cid`` asks, so
+        that it takes away no freedom.  Nothing is moved or solved."""
+        if self.patterns:
+            return False            # its copies follow in ways of their own
+        layout, x = self._variable_map()
+        idx = self._index(layout)
+        scope = self.dimension_scope(None)
+        kept = self.constraints
+
+        def rank() -> int:
+            fn = self._residual_builder(idx, scope)
+            r0 = fn(x)
+            return int(np.linalg.matrix_rank(
+                self._jacobian(fn, x, r0), tol=1e-8)) if r0.size else 0
+        whole = rank()
+        self.constraints = {c: k for c, k in kept.items() if c != cid}
+        try:
+            return rank() == whole
+        finally:
+            self.constraints = kept
+
     def _find_conflicts(self, idx, scope, x: np.ndarray) -> List[int]:
         """Constraints whose residual is still large after a failed solve."""
         bad: List[int] = []
@@ -1995,6 +2017,12 @@ class Sketch:
             while a1 >= a0:
                 a1 -= 2 * math.pi
         return a0, a1
+
+    def arc_contains_angle(self, eid: int, angle: float) -> bool:
+        """Whether the ray at angle meets the finite arc, in either direction."""
+        start, end = self.arc_angles(eid)
+        turn = angle - start if end >= start else start - angle
+        return turn % math.tau <= abs(end - start) + 1e-12
 
     def bounds(self) -> Tuple[float, float, float, float]:
         if not self.points:
