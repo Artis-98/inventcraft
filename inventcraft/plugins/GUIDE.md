@@ -174,7 +174,9 @@ open the plugin first. `ctx` (an `ImportContext`) can:
   `ctx.part(name, step_file="body.step")` when a STEP body is all
   there is. A step that fails raises `ValueError` saying why.
 * `ctx.assembly(name, [{"file", "name", "rotation", "position"}])`:
-  parts (or assemblies) placed, grounded where they are put
+  parts (or assemblies) placed, grounded where they are put, and with
+  `constraints=[...]` tied to each other as they stand (the docstring has
+  the form)
 * `ctx.measure(path)`: a part's or STEP file's volume, area, solids and
   box, to check what you built against what the file says it holds
 * `ctx.discard(path)`: a document you made and do not want after all

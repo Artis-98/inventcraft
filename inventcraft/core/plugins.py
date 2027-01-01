@@ -861,27 +861,45 @@ class ImportRunner:
         self.made.append(path)
         return path
 
-    def assembly(self, name, components, properties, file_name="") -> str:
+    def assembly(self, name, components, properties, file_name="",
+                 constraints=()) -> str:
         from ..bridge import ops
+        from ..bridge.assembly_ops import parse_transform
         path = self._path(file_name or name, ".icasm")
         asm = ops.call(self.ws, "new_document", {"type": "assembly"})["doc"]
         try:
             # where it will be, so its parts are linked relative to it;
             # saved once, at the end (a second save keeps an old version)
-            self.ws.get(asm).document.path = path
-            for comp in components:
+            doc = self.ws.get(asm).document
+            doc.path = path
+            placed = {}
+            for n, comp in enumerate(components):
                 transform = {"position": [float(v) for v in
                                           comp.get("position") or (0, 0, 0)]}
                 turn = _axis_angle(comp.get("rotation"))
                 if turn is not None:
                     transform["rotate"] = {"axis": turn[0],
                                            "angle": turn[1]}
-                ops.call(self.ws, "place_component", {
-                    "doc": asm, "file": comp["file"],
-                    "name": str(comp.get("name") or os.path.splitext(
-                        os.path.basename(comp["file"]))[0]),
-                    "transform": transform,
-                    "grounded": bool(comp.get("grounded", True))})
+                # put in straight, and built once when all are: by way of
+                # place_component each one rebuilt all before it, and 300
+                # parts took minutes
+                if not os.path.isfile(comp["file"]):
+                    raise ValueError("no such file: %s" % comp["file"])
+                o = doc.place(os.path.abspath(comp["file"]), label=str(
+                    comp.get("name") or os.path.splitext(os.path.basename(
+                        comp["file"]))[0]).replace("/", "-").replace(
+                            "\\", "-"))
+                o.placement = parse_transform(transform)
+                o.grounded = bool(comp.get("grounded", True)) \
+                    or bool(constraints)
+                placed[n] = o.id
+            doc.rebuild()
+            bad = next((o for o in doc.occurrences if o.error), None)
+            if bad is not None:
+                raise ValueError("%s: %s" % (bad.name, bad.error))
+            if constraints:
+                self._constrain(name, doc, components,
+                                placed, constraints)
             if properties:
                 try:
                     ops.call(self.ws, "properties",
@@ -897,6 +915,31 @@ class ImportRunner:
                 pass
         self.made.append(path)
         return path
+
+    def _constrain(self, name, doc, components, placed, wanted) -> None:
+        from . import carried
+        self.progress("Constraining %s" % name, 0, 0)
+        done, left, loose = carried.carry(doc, placed, wanted)
+        # one that lost something that held it stays where it is
+        free = [placed[n] for n, c in enumerate(components)
+                if not c.get("grounded", True) and placed[n] not in loose]
+        if done:
+            self.note("%s: %d constraint(s) carried over" % (name, done))
+        why = {}
+        for who, reason in left:
+            why.setdefault(reason, []).append(who)
+        for reason, names in why.items():
+            self.note("%s: %s left out, %s" % (
+                name, ", ".join(names[:5]) + (
+                    " and %d more" % (len(names) - 5)
+                    if len(names) > 5 else ""), reason))
+        if free and done > carried.MOST:
+            self.note("%s: every component stays grounded, as so many "
+                      "constraints are slow to solve; unground the ones you "
+                      "want to move" % name)
+        elif free and not carried.let_go(doc, free):
+            self.note("%s: every component stays grounded; let go, its "
+                      "constraints would move some" % name)
 
     def discard(self, path: str) -> None:
         path = os.path.abspath(path)

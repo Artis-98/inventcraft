@@ -384,12 +384,24 @@ class ImportContext:
 
     def assembly(self, name: str, components: List[Dict[str, Any]],
                  properties: Optional[Dict[str, Any]] = None,
-                 file_name: str = "") -> str:
+                 file_name: str = "",
+                 constraints: Optional[List[Dict[str, Any]]] = None) -> str:
         """An assembly placing ``components``: each ``{"file": a part or
         assembly path, "name", "rotation": 3x3 by rows, "position":
-        [x, y, z] mm, "grounded": true}``; its path."""
+        [x, y, z] mm, "grounded": true}``; its path.
+
+        ``constraints`` tie them as they stand: each ``{"kind": "mate",
+        "flush", "angle", "insert" or "tangent", "name", "value": mm or
+        degrees, "a": end, "b": end}``, an end being ``{"component": its
+        number in the list, or -1 for the assembly's own origin}`` and one
+        of ``"plane": {"origin", "normal"}``, ``"line": {"origin",
+        "direction"}`` or ``"circle": {"centre", "normal", "radius"}`` in
+        the component's own coordinates.  One that does not hold as placed
+        is left out and noted, and nothing moves: components not
+        ``grounded`` are let go only when the constraints keep them where
+        they are."""
         return self._runner.assembly(name, components, properties or {},
-                                     file_name)
+                                     file_name, constraints or [])
 
     def measure(self, path: str) -> Dict[str, Any]:
         """A part's or STEP file's ``volume`` (mm3), ``area``,

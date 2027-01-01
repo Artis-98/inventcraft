@@ -165,9 +165,11 @@ class Opener:
                     for a in by_file.values())
         self._done = 0
         self._total = total
-        return self._assembly(top, by_file, root, os.path.dirname(path))
+        return self._assembly(top, by_file, root, os.path.dirname(path),
+                              path)
 
-    def _assembly(self, file: str, by_file, root: str, here: str) -> str:
+    def _assembly(self, file: str, by_file, root: str, here: str,
+                  disk: str) -> str:
         key = os.path.normcase(file)
         if key in self.assemblies:
             return self.assemblies[key]
@@ -175,6 +177,7 @@ class Opener:
         if entry is None:
             raise ValueError("%s is not in the reader's answer" % file)
         components: List[Dict[str, Any]] = []
+        number: Dict[int, int] = {}
         for occ in entry.get("occurrences") or []:
             self._done += 1
             self.ctx.progress("Placing %s" % occ.get("name", ""),
@@ -199,11 +202,13 @@ class Opener:
                     made = self.part(where)
                 else:
                     made = self._assembly(occ["document"], by_file, root,
-                                          here)
+                                          here, where)
             except (ValueError, tool.ToolError) as exc:
                 self.ctx.note("%s: left out, %s" % (occ.get("name"),
                                                     _short(exc)))
                 continue
+            number[occ.get("id")] = len(components)
+            flags = occ.get("flags") or {}
             components.append({
                 "file": made,
                 # InventCraft numbers what it places itself: "Bracket:1"
@@ -211,14 +216,115 @@ class Opener:
                 "name": re.sub(r":\d+$", "", str(occ.get("name") or "")),
                 "rotation": transform.get("rotation"),
                 "position": transform.get("translation_mm") or [0, 0, 0],
-                "grounded": True})
+                # an element of a pattern is held by it, and the pattern
+                # does not come along
+                "grounded": bool(flags.get("grounded_presumed", True)
+                                 or flags.get("pattern_element"))})
         if not components:
             raise ValueError("%s: none of its parts could be brought in"
                              % file)
         name = os.path.splitext(file)[0]
-        out = self.ctx.assembly(name, components, file_name=name)
+        wanted = self._constraints(name, disk, file, by_file, number)
+        if not wanted:
+            for c in components:
+                c["grounded"] = True
+        out = self.ctx.assembly(name, components, file_name=name,
+                                constraints=wanted)
         self.assemblies[key] = out
         return out
+
+
+    def _constraints(self, name: str, disk: str, file: str, by_file,
+                     number: Dict[int, int]) -> List[Dict[str, Any]]:
+        """The assembly's own constraints, as ImportContext.assembly takes
+        them."""
+        try:
+            data = tool.run_json(self.program, [disk, "--constraints"])
+        except tool.ToolError as exc:
+            self.ctx.note("%s: its constraints could not be read, %s"
+                          % (name, _short(exc)))
+            return []
+        return [constraint_of(c, file, by_file, number)
+                for c in data.get("constraints") or []
+                if c.get("kind") not in NO_CONSTRAINT]
+
+
+# links and add-ins' own marks: they place nothing
+NO_CONSTRAINT = ("projected reference", "add-in association")
+
+
+def constraint_of(c: Dict[str, Any], file: str, by_file,
+                  number: Dict[int, int]) -> Dict[str, Any]:
+    """One constraint of the reader's (``--constraints``), its two ends in
+    the coordinates of the components of ``file`` they are on."""
+    out = {"kind": c.get("kind"), "name": c.get("name") or "",
+           "value": (c.get("value") or {}).get("value") or 0.0,
+           "suppressed": bool(c.get("suppressed"))}
+    sides = c.get("sides") or []
+    if len(sides) != 2:
+        out["why"] = "InventCraft has no %s like it" % c.get("kind")
+        sides = (sides + [{}, {}])[:2]
+    for end, side in zip("ab", sides):
+        path = side.get("path") or []
+        out[end] = {"component": number.get(path[0]) if path else -1}
+        try:
+            out[end].update(_lies(side.get("geometry") or {},
+                                  _inside(path, file, by_file)))
+        except ValueError as exc:
+            out.setdefault("why", str(exc))
+    return out
+
+
+def _inside(path, file: str, by_file):
+    """(rotation, move) from the document a side is in to the component of
+    ``file`` it is part of."""
+    turn = [[1.0, 0, 0], [0, 1.0, 0], [0, 0, 1.0]]
+    move = [0.0, 0.0, 0.0]
+    for depth, oid in enumerate(path):
+        entry = by_file.get(os.path.normcase(file)) or {}
+        occ = next((o for o in entry.get("occurrences") or []
+                    if o.get("id") == oid), None)
+        if occ is None:
+            raise ValueError("a component it holds was not found")
+        if depth:
+            t = occ.get("transform") or {}
+            r = t.get("rotation") or [[1.0, 0, 0], [0, 1.0, 0], [0, 0, 1.0]]
+            p = t.get("translation_mm") or [0.0, 0.0, 0.0]
+            move = [sum(turn[i][k] * p[k] for k in range(3)) + move[i]
+                    for i in range(3)]
+            turn = [[sum(turn[i][k] * r[k][j] for k in range(3))
+                     for j in range(3)] for i in range(3)]
+        file = str(occ.get("document") or "")
+    return turn, move
+
+
+def _lies(geometry: Dict[str, Any], frame) -> Dict[str, Any]:
+    turn, move = frame
+
+    def way(d):
+        return [sum(turn[i][k] * float(d[k]) for k in range(3))
+                for i in range(3)]
+
+    def spot(p):
+        return [v + m for v, m in zip(way(p), move)]
+    kind = geometry.get("kind")
+    try:
+        if kind == "plane":
+            return {"plane": {"origin": spot(geometry["origin_mm"]),
+                              "normal": way(geometry["normal"])}}
+        if kind in ("line", "cylinder"):
+            return {"line": {"origin": spot(geometry["point_mm"]),
+                             "direction": way(geometry["direction"])}}
+        if kind == "circle":
+            return {"circle": {"centre": spot(geometry["centre_mm"]),
+                               "normal": way(geometry["normal"]),
+                               "radius": float(geometry["radius_mm"])}}
+        if kind == "direction":
+            return {"direction": way(geometry["direction"])}
+    except KeyError:
+        pass
+    raise ValueError("what it holds on to (%s) is not carried over"
+                     % (kind or "not read"))
 
 
 def material_of(data: Dict[str, Any]) -> str:
