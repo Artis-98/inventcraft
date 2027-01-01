@@ -233,6 +233,68 @@ check("loose lines: the sheet, the frame and the block are found",
       and [f.text for f in got.fields] == ["Drawing.Title", "ACME Ltd"],
       (out.summary(), [f.text for f in got.fields]))
 
+# seen in real drawings: an A2 with nothing but its edge and marks for its
+# middle, and a title block whose rules meet neither each other nor that
+rows = rect(0, 0, 594, 420)
+for a, b, c, d in ((297, 0, 297, 10), (297, 410, 297, 420),
+                   (0, 210, 10, 210), (574, 210, 594, 210)):
+    rows += line(a, b, c, d)
+for x, y, wide in ((396, 5.4, 183), (396, 30.2, 183), (460, 42.6, 119),
+                   (460, 55, 119)):
+    rows += line(x, y, x + wide, y)
+rows += line(520, 8, 520, 25.5)
+spots = ((398, 20), (398, 10), (462, 33), (462, 45), (523, 20), (523, 10),
+         (540, 33))
+for i, (x, y) in enumerate(spots):
+    rows += text(x, y, 3, "Word %d" % i)
+rows += rect(100, 150, 300, 300) + text(150, 140, 5, "VIEW A")
+plan = g(0, "SECTION", 2, "HEADER", 9, "$INSUNITS", 70, 4, 0, "ENDSEC",
+         0, "SECTION", 2, "ENTITIES") + rows + g(0, "ENDSEC", 0, "EOF")
+for path in (put("rules.dxf", plan), put("rules.dwg", dwgmake.make(
+        cadfile.read(put("rules.dxf", plan)), 1032))):
+    out = titleread.read(path)
+    got = out.document.title_blocks["rules"]
+    edge = out.document.borders["rules"]
+    check("a title block that touches nothing is found, %s" % path[-3:],
+          out.document.sheets[0].size == "A2" and len(got.lines) == 5
+          and len(got.fields) == 7
+          and (round(got.width, 1), round(got.height, 1)) == (198, 55),
+          (out.summary(), got.width, got.height))
+    check("the marks for the middle are the border's",
+          len(edge.lines) == 8 and not edge.texts and out.left_out == 5,
+          (len(edge.lines), out.left_out))
+
+# and two sheets of 594 x 297 on one layout, each with a title block made
+# of two blocks side by side
+rows = ""
+for low, name in ((0, "LOWER"), (397, "UPPER")):
+    rows += rect(0, low, 594, low + 297) + rect(50, low + 90, 250, low + 200)
+    rows += g(0, "INSERT", 8, "0", 66, 1, 2, "TITLE", 10, 484, 20, low + 5)
+    rows += g(0, "ATTRIB", 8, "0", 10, 486, 20, low + 9, 40, 4, 1, name,
+              2, "ZONE", 70, 0) + g(0, "SEQEND", 8, "0")
+    rows += g(0, "INSERT", 8, "0", 2, "SIGNED", 10, 420, 20, low + 5)
+    rows += text(60, low + 80, 5, "VIEW " + name)
+both = g(0, "SECTION", 2, "BLOCKS")
+both += g(0, "BLOCK", 2, "TITLE", 8, "0", 70, 2, 10, 0, 20, 0)
+both += rect(0, 0, 100, 40) + line(0, 20, 100, 20)
+both += attdef(2, 4, 4, "ZONE", "") + g(0, "ENDBLK", 8, "0")
+both += g(0, "BLOCK", 2, "SIGNED", 8, "0", 70, 0, 10, 0, 20, 0)
+both += rect(0, 0, 60, 40) + text(2, 30, 3, "Signed") + g(0, "ENDBLK", 8, "0")
+both += g(0, "ENDSEC", 0, "SECTION", 2, "ENTITIES") + rows
+out = titleread.read(put("two.dxf", both + g(0, "ENDSEC", 0, "EOF")))
+got = out.document.title_blocks["two"]
+check("of two sheets on one layout one is taken, at its own size",
+      out.document.sheets[0].size == "Custom"
+      and out.document.sheets[0].extent() == (594, 297), out.summary())
+check("with its own title block and nothing of the other",
+      (got.width, got.height) == (174, 45) and len(got.lines) == 9
+      and [f.value or f.text for f in got.fields] in (
+          ["UPPER", "Signed"], ["Signed", "UPPER"])
+      and len(out.document.borders["two"].lines) == 4,
+      (got.width, got.height, len(got.lines),
+       [f.to_dict() for f in got.fields],
+       len(out.document.borders["two"].lines)))
+
 # a sheet in paper space, its frame alone: the paper is what it says
 paper = cadfile.CadFile(layers={"0": cadfile.Layer()})
 paper.blocks["*MODEL_SPACE"] = cadfile.Block("*Model_Space")

@@ -28,6 +28,8 @@ from .cadfile import CadError, CadFile, Flat, Segment, Space, Text
 Box = Tuple[float, float, float, float]
 
 NEAR = 0.3                      # millimetres that still touch
+CLOSE = 15.0                    # that still belong together in a title block
+CORNER = (215.0, 160.0)         # where a title block is, from the corner
 MAX_LINES = 20000               # one title block may keep
 MAX_JOINED = 3000               # lines looked at to see what hangs together
 
@@ -289,6 +291,15 @@ def _around(w: float, h: float) -> Optional[Tuple[str, str]]:
     return best[1:] if best else None
 
 
+def _odd(w: float, h: float) -> bool:
+    """Whether both sides are those of sheets, if not of one sheet: two A3
+    side by side, or a long one."""
+    sides = {round(v) for name in dwg.SHEET_ORDER[:5]
+             for v in dwg.SHEET_SIZES[name]}
+    sides |= {k * side for side in (210, 297) for k in range(1, 9)}
+    return all(any(abs(v - side) <= 1.0 for side in sides) for v in (w, h))
+
+
 def _unit(space: Space, file: CadFile, boxes: List[Box]) -> float:
     """Millimetres to a unit of the space: what makes its frame that of a
     sheet of paper, asked in the order it is likely."""
@@ -299,6 +310,11 @@ def _unit(space: Space, file: CadFile, boxes: List[Box]) -> float:
         for box in boxes[:6]:
             w, h = _size(box)
             if _paper(w * unit, h * unit):
+                return unit
+    for unit in said or [1.0]:
+        for box in boxes[:6]:
+            w, h = _size(box)
+            if _odd(w * unit, h * unit):
                 return unit
     for unit in order:
         for box in boxes[:6]:
@@ -436,6 +452,74 @@ def _tables(flat: Flat, frame: Box) -> List[Box]:
     return _merged(out)
 
 
+def _reach(text: Text) -> Box:
+    """About where a text is, its letters' width guessed."""
+    wide = len(text.text) * text.height * 0.7
+    back = {"centre": wide / 2.0, "right": wide}.get(text.align, 0.0)
+    a = math.radians(text.turn)
+    c, s = math.cos(a), math.sin(a)
+    at = [(text.x + c * u - s * v, text.y + s * u + c * v)
+          for u in (-back, wide - back) for v in (0.0, text.height)]
+    return (min(p[0] for p in at), min(p[1] for p in at),
+            max(p[0] for p in at), max(p[1] for p in at))
+
+
+def _apart(p: Box, q: Box) -> float:
+    """How far two boxes are from each other, the longer way."""
+    return max(p[0] - q[2], q[0] - p[2], p[1] - q[3], q[1] - p[3], 0.0)
+
+
+def _in_corner(box: Box, frame: Box) -> bool:
+    return box[0] >= frame[2] - CORNER[0] and box[3] <= frame[1] + CORNER[1] \
+        and _inside(frame, box[0], box[1]) and _inside(frame, box[2], box[3])
+
+
+def _grown(box: Box, others: List[Box]) -> Box:
+    """A box with all that is close to it, and close to that."""
+    rest = list(others)
+    again = True
+    while again:
+        again = False
+        for other in rest[:]:
+            if _apart(box, other) <= CLOSE:
+                box = (min(box[0], other[0]), min(box[1], other[1]),
+                       max(box[2], other[2]), max(box[3], other[3]))
+                rest.remove(other)
+                again = True
+    return box
+
+
+def _loose_block(flat: Flat, frame: Box) -> Optional[Box]:
+    """A title block whose rules meet neither each other nor the frame:
+    the level and upright lines and the words near each other in the
+    bottom right corner."""
+    rules = []
+    for s in flat.lines:
+        level = abs(s[1] - s[3]) <= NEAR or abs(s[0] - s[2]) <= NEAR
+        box = _bounds([s])
+        if not level or _on_frame(s, frame) or not _in_corner(box, frame):
+            continue
+        # a short one that starts on the frame marks the sheet's middle
+        edge = min(box[0] - frame[0], box[1] - frame[1],
+                   frame[2] - box[2], frame[3] - box[3])
+        if edge <= 1.0 and math.hypot(s[2] - s[0], s[3] - s[1]) <= 20.5:
+            continue
+        rules.append(box)
+    words = [_reach(t) for t in flat.texts if t.text or t.tag]
+    words = [b for b in words if _in_corner(b, frame)]
+    if len(rules) > MAX_JOINED or len(words) > MAX_JOINED:
+        return None
+    corner = (frame[2] - 2.0 * CLOSE, frame[1], frame[2],
+              frame[1] + 2.0 * CLOSE)
+    near = [b for b in rules if _apart(b, corner) <= 0.0]
+    if not near:
+        return None
+    box = _grown(near[0], rules + words)
+    held = [sum(1 for b in some if _overlap(b, box) > 0
+                or _inside(box, b[0], b[1])) for some in (rules, words)]
+    return box if held[0] >= 2 and held[1] >= 2 else None
+
+
 def _score(box: Box, frame: Box, texts: List[Text]) -> float:
     """How much a table looks like the title block: words in it, and
     nearness to the corner a title block is in."""
@@ -463,6 +547,7 @@ def _title_insert(file: CadFile, space: Space, unit: float,
     """Where the block stands that is the title block by its name or by
     its attributes, when one is and is not the whole sheet."""
     best = None
+    beside: List[Box] = []
     for e in space.block.entities:
         if e.kind != "insert":
             continue
@@ -479,9 +564,15 @@ def _title_insert(file: CadFile, space: Space, unit: float,
             if bw * bh > 0.6 * w * h or not _inside(
                     frame, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2):
                 continue
+            if _in_corner(box, frame):
+                beside.append(box)
         if score >= 2 and (best is None or score > best[0]):
             best = (score, _bounds(flat.lines))
-    return best[1] if best else None
+    if best is None:
+        return None
+    # one made of several blocks side by side is all of them
+    return _grown(best[1], beside) \
+        if frame is not None and _in_corner(best[1], frame) else best[1]
 
 
 def _tidy(text: str) -> str:
@@ -549,8 +640,8 @@ def read(path: str) -> Found:
         unit = _unit(space, file, boxes)
         flat = _scaled(flat, unit)
         boxes = [tuple(v * unit for v in box) for box in boxes]
-        good = any(_paper(*_size(b)) or _around(*_size(b))
-                   for b in boxes[:6])
+        good = any(_paper(*_size(b)) or _odd(*_size(b))
+                   or _around(*_size(b)) for b in boxes[:6])
         if best is None or (good and not best[0]):
             best = (good, space, flat, boxes, unit)
         if good:
@@ -572,12 +663,19 @@ def _made(path: str, file: CadFile, space: Space, flat: Flat,
     edge = None                 # the paper, when its edge is drawn
     frame: Optional[Box] = None
     size = None
+    whole = flat
     if boxes:
         for box in boxes[:6]:
             size = _paper(*_size(box))
             if size:
                 edge = box
                 break
+        edge = edge or next((b for b in boxes[:6] if _odd(*_size(b))), None)
+        # two sheets drawn on one: the upper left one with words on it
+        outer = _one_of(edge or boxes[0], boxes, flat)
+        edge = outer if edge else None
+        boxes = [b for b in boxes if _inside(outer, b[0], b[1])
+                 and _inside(outer, b[2], b[3])]
         biggest = _size(edge or boxes[0])
         # the frame is the innermost that is still about the whole sheet
         for box in boxes:
@@ -587,17 +685,20 @@ def _made(path: str, file: CadFile, space: Space, flat: Flat,
         if edge is None:
             edge, size = _edge(boxes[0], space, unit)
         frame = frame or edge
+        flat = Flat([s for s in flat.lines if _holds(edge, s)],
+                    [t for t in flat.texts if _inside(edge, t.x, t.y)],
+                    [f for f in flat.fills if _inside(edge, f[0], f[1])])
 
     table = _title_insert(file, space, unit, frame)
     if frame is None:
         # a title block by itself: all there is
         box = table or _bounds(flat.lines)
         w, h = _size(box)
-        if not (20.0 <= w <= 1200.0 and 5.0 <= h <= 900.0) \
+        if not (20.0 <= w <= 450.0 and 5.0 <= h <= 300.0) \
                 or not flat.texts:
             raise CadError("no border of a known sheet size and no title "
                            "block was found in it")
-        sheet = document.add_sheet("A3" if w <= 390.0 else "A0")
+        sheet = document.add_sheet("A3" if w <= 390.0 else "A2")
         frame = (box[2] - 1e5, box[1], box[2], box[1] + 1e5)
         tables: List[Box] = []
     else:
@@ -615,6 +716,13 @@ def _made(path: str, file: CadFile, space: Space, flat: Flat,
             box = max(tables, key=lambda b: _score(b, frame, flat.texts))
         else:
             box = None
+        if table is None and (box is None or not _worded(box, flat)
+                              or not _apart(box, (frame[2], frame[1],
+                                                  frame[2], frame[1])) < 1.0):
+            loose = _loose_block(flat, frame)
+            if loose is not None:
+                tables = [t for t in tables if _overlap(t, loose) <= 0]
+                box = loose
     sheet.name = "Sheet1"
     if sheet.size in dwg.SHEET_ORDER[5:]:
         document.standard = "ANSI"          # a sheet in inches
@@ -623,12 +731,27 @@ def _made(path: str, file: CadFile, space: Space, flat: Flat,
     if edge is not None:
         taken += _fill_border(document, sheet, name, flat, box, frame, edge,
                               tables)
-    total = len(flat.lines) + len(flat.texts) + len(flat.fills)
+    total = len(whole.lines) + len(whole.texts) + len(whole.fills)
     found.left_out = max(0, total - taken)
     if box is None and edge is not None and not document.borders[
             sheet.border].lines:
         raise CadError("there is a frame in it and nothing else")
     return found
+
+
+def _worded(box: Box, flat: Flat) -> bool:
+    return any(_inside(box, t.x, t.y) for t in flat.texts)
+
+
+def _one_of(chosen: Box, boxes: List[Box], flat: Flat) -> Box:
+    """Of the sheets as big as this one and beside it, the one to take."""
+    w, h = _size(chosen)
+    alike = [chosen] + [
+        b for b in boxes if _overlap(b, chosen) <= 0
+        and abs(_size(b)[0] - w) <= 1.0 and abs(_size(b)[1] - h) <= 1.0]
+    alike.sort(key=lambda b: (not _worded(b, flat), -round(b[3]),
+                              round(b[0])))
+    return alike[0]
 
 
 def _overlap(p: Box, q: Box) -> float:
