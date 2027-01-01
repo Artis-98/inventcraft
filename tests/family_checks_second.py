@@ -20,7 +20,8 @@ from OCP.TopoDS import TopoDS  # noqa: E402
 from inventcraft.core import families, kernel, ports, stdlib  # noqa: E402
 
 FAILS = []
-SLOW = 1.0
+# seconds; GitHub's machines are slower, and share themselves with others
+SLOW = 5.0 if os.environ.get("CI") else 1.0
 
 
 def check(name, cond, extra=""):

@@ -543,6 +543,10 @@ def main(argv):
         print("=" * 60)
         print(label)
         print("=" * 60)
+        # the end of it, and what failed before that
+        for line in output.strip()[:-4000].splitlines():
+            if line.lstrip().startswith("FAIL"):
+                print(line)
         print(output.strip()[-4000:])
 
     if failed and coverage_dir is None:

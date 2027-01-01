@@ -162,6 +162,8 @@ check("which is a cylinder off the work plane",
 
 print("a lost face warns instead of taking the tree down")
 vertical.face_ref.centre = (9999.0, 9999.0, 9999.0)
+# and what made it: known by that, a face is found wherever it went
+vertical.face_ref.roles = []
 report = win.rebuild()
 check("a warning is raised",
       any("check the plane" in w for w in report.warnings), report.warnings)
