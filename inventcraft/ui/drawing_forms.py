@@ -573,8 +573,10 @@ class SheetDialog(DrawForm):
         inner.addLayout(labelled("Name", self.name))
         self.size = QtWidgets.QComboBox()
         self.size.addItems(list(dwg.SHEET_ORDER))
-        if sheet.size in dwg.SHEET_ORDER:
-            self.size.setCurrentText(sheet.size)
+        if sheet.size not in dwg.SHEET_ORDER:
+            # a size of its own is kept, not made the first on the list
+            self.size.addItem(sheet.size)
+        self.size.setCurrentText(sheet.size)
         inner.addLayout(labelled("Size", self.size))
         self.tall, self.wide = QtWidgets.QLineEdit(), QtWidgets.QLineEdit()
         for w in (self.tall, self.wide):
