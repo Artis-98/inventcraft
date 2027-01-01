@@ -402,6 +402,7 @@ class Viewport(QtWidgets.QWidget):
         # what the model on screen was drawn from, so a rebuild that
         # changed nothing about the solid can leave it there
         self._model_shape: Optional[TopoDS_Shape] = None
+        self._reference_lifts = {}
         self._model_look = None
         # assembly occurrences and CAM parts, each its own selectable body
         self._component_ais: Dict[int, AIS_Shape] = {}
@@ -1154,6 +1155,7 @@ class Viewport(QtWidgets.QWidget):
         with its appearance's texture laid over it when it has one."""
         self.remove_drawn(self.bend_lines)
         self.bend_lines = ()
+        self._reference_lifts.clear()
         self._set_shape_body(shape, keep_camera, appearance)
         if not self._ready or self.context is None:
             return
@@ -4820,6 +4822,48 @@ class Viewport(QtWidgets.QWidget):
         # a dot at the tail so the face the arrow belongs to is unambiguous
         out.append(self.draw_point(origin, colour, 5.0, preview))
         return out
+
+    def reference_lift(self, plane: SketchPlane) -> Optional[TopLoc_Location]:
+        """Place finished strokes just outside the face's texture, still
+        depth tested. An appearance change need not redraw the sketch, so
+        allow for the texture even while the face is plain.
+        """
+        from OCP.TopAbs import TopAbs_REVERSED
+        from ..core.features import plane_from_face
+
+        shape = self._model_shape
+        if shape is None or shape.IsNull():
+            return None
+        # Reuse the result while the editor redraws the same references.
+        key = (plane.origin, plane.normal)
+        if key in self._reference_lifts:
+            return self._reference_lifts[key]
+
+        normal = gp_Dir(*plane.normal)
+        surface = gp_Pln(gp_Pnt(*plane.origin), normal)
+        lift = None
+        largest = 0.
+        for face in kernel.faces(shape):
+            other = plane_from_face(face)
+            if other is None or not surface.Contains(gp_Pnt(*other.origin), 1e-6) \
+                    or not gp_Dir(*other.normal).IsParallel(normal, 1e-7):
+                continue
+            try:
+                size = _face_extent(face)
+            except Exception:  # no usable texture extent on this face
+                continue
+            if size is None or max(size[0]) <= largest:
+                continue
+            largest = max(size[0])
+            outward = gp_Vec(*other.normal)
+            if face.Orientation() == TopAbs_REVERSED:
+                outward.Reverse()
+            # Both texture paths lift by 1e-4 of the longer side.
+            move = gp_Trsf()
+            move.SetTranslation(outward.Multiplied(largest * 1.1e-4))
+            lift = TopLoc_Location(move)
+        self._reference_lifts[key] = lift
+        return lift
 
     def draw_shape(self, shape: TopoDS_Shape, colour: str, width: float = 1.8,
                    preview: bool = False, dashed: bool = False,

@@ -6145,16 +6145,18 @@ class SketchEditor(QtCore.QObject):
         dimension drawn, which is what clicking one needs.
         """
         vp = self.viewport
+        lift = (vp.reference_lift(sketch.plane)
+                if hasattr(vp, "reference_lift") else None)
         unseen = sketch.unseen()[0]
         for eid, ent in sketch.entities.items():
             if eid in unseen or construction_only and not ent.construction:
                 continue
             edge = kernel._sketch_edge(sketch, eid)
             if edge is not None:
-                vp.draw_shape(edge, colour or (
+                vp.draw_shape(edge.Moved(lift) if lift else edge, colour or (
                     C.sketch_construction if ent.construction
                     else C.sketch_reference), 1.2,
-                    dashed=ent.construction, on_top=True)
+                    dashed=ent.construction)
 
         if construction_only:
             return []
