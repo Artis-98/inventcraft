@@ -6,6 +6,7 @@ import sys
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 
+import harness  # noqa: E402,F401  keeps out of the real settings
 from PySide6 import QtWidgets
 
 from inventcraft.core import constraints3d

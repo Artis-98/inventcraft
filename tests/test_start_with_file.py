@@ -8,6 +8,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+import harness  # noqa: E402,F401  keeps out of the real settings
 
 if len(sys.argv) > 1:
     # one start: whichever file the window is left with is printed

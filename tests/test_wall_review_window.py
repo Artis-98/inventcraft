@@ -4,6 +4,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import harness  # noqa: E402,F401  keeps out of the real settings
 from test_wall_review import legacy
 from test_wall_pockets import kernel
 from PySide6 import QtWidgets
