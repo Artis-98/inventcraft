@@ -7,15 +7,16 @@
 **Free, open source parametric CAD for people who make things.**<br>
 Sketch, model, assemble, simulate, draw, print and cut, in one desktop app, in your language.
 
-**New in 0.7.0: a mesh becomes a part you can work on, parts lay themselves out on
-the sheet, and moulds are made about a part.** Plus the simulations: will it hold, how warm does it get, where does
-the air go? [Everything it can work out](#simulation).
+**New in 0.7.1: standard parts in any size you need, from pneumatic cylinders to
+linear guides, title blocks taken from your DWG drawings, drawings in inches,
+colours on single faces, Korean, and Inventor assemblies that keep their
+constraints.**
 
 [![Latest release](https://img.shields.io/github/v/release/Artis-98/inventcraft?label=release&color=1f3b73)](https://github.com/Artis-98/inventcraft/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Artis-98/inventcraft/total?color=2f7a4a)](https://github.com/Artis-98/inventcraft/releases)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-e8702a)](LICENSE)
 ![Windows, Linux and macOS](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-5a6570)
-![10 languages](https://img.shields.io/badge/languages-10-c0392b)
+![11 languages](https://img.shields.io/badge/languages-11-c0392b)
 [![MCP for AI agents](https://img.shields.io/badge/AI%20agents-MCP-7b4fd6)](docs/MCP.md)
 [![Kernel: OpenCASCADE](https://img.shields.io/badge/kernel-OpenCASCADE-0d807e)](https://dev.opencascade.org)
 
