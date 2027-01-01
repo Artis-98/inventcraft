@@ -7910,19 +7910,29 @@ class NewDocumentDialog(QtWidgets.QDialog):
         from ..core import templates
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
             self, "Load Template", self.project_dir,
-            "%s (*%s)" % (i18n.tr(fileformat.TYPE_LABELS.get(kind, kind)),
-                          fileformat.EXTENSIONS[kind]))
+            "%s (*%s%s)" % (i18n.tr(fileformat.TYPE_LABELS.get(kind, kind)),
+                            fileformat.EXTENSIONS[kind],
+                            # an .idw so it can be said what to do with it
+                            " *.dwg *.dxf *.idw"
+                            if kind == fileformat.DRAWING else ""))
         if not path:
             return
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
         try:
             made = templates.bring_in(path, kind)
         except Exception as exc:                        # noqa: BLE001
+            QtWidgets.QApplication.restoreOverrideCursor()
             QtWidgets.QMessageBox.warning(
                 self, "Load Template", "Could not open the template %s: %s"
                 % (os.path.basename(path), exc))
             return
+        QtWidgets.QApplication.restoreOverrideCursor()
         self._fill_lists()
         self._use(kind, made.name)
+        if made.said:
+            QtWidgets.QMessageBox.information(
+                self, "Load Template", made.name + "\n\n"
+                + i18n.lines(made.said.split("\n")))
 
     def _pick_first(self, template) -> None:
         """The standard part, in the units wanted."""

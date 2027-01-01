@@ -180,7 +180,13 @@ def to_dxf(doc: DrawingDocument, sheet: Sheet, path: str,
     width, height = sheet.extent()
 
     border = doc.borders.get(sheet.border)
-    if border is not None:
+    if border is not None and border.own(width, height):
+        for line in border.lines:
+            out.line(line[:2], line[2:4], "BORDER")
+        for item in border.texts:
+            out.text((item.x, item.y), item.height, item.text, "BORDER",
+                     item.align, item.turn)
+    elif border is not None:
         x0, y0, x1, y1 = border.frame(width, height)
         for a, b in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)),
                      ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))):
@@ -246,7 +252,8 @@ def to_dxf(doc: DrawingDocument, sheet: Sheet, path: str,
                 out.line((origin[0] + x1, origin[1] + y1),
                          (origin[0] + x2, origin[1] + y2), "BORDER")
             from .sheetpaint import cap_ratio, text_width
-            for x, y, size, words, bold, _i, family in texts:
+            for (x, y, size, words, bold, _i, family), turn in zip(
+                    texts, block.drawn_turns()):
                 if words.strip() == "<%s>" % dwg.SYMBOL_KEY:
                     symbol(x, y, size * cap_ratio(family))
                     continue
@@ -254,9 +261,9 @@ def to_dxf(doc: DrawingDocument, sheet: Sheet, path: str,
                 if content:
                     x, cap, align, _colour = block.place_text(
                         x, y, size * cap_ratio(family), words, content,
-                        bold, pieces, text_width)
+                        bold, pieces, text_width, turn)
                     out.text((origin[0] + x, origin[1] + y), cap, content,
-                             "ANNOTATION", align)
+                             "ANNOTATION", align, turn)
         for line in block.lines:
             out.line((origin[0] + line[0], origin[1] + line[1]),
                      (origin[0] + line[2], origin[1] + line[3]), "BORDER")
@@ -270,7 +277,8 @@ def to_dxf(doc: DrawingDocument, sheet: Sheet, path: str,
                 continue
             for words, height, up in block.fit(item, content, text_width):
                 out.text((origin[0] + item.x, origin[1] + item.y + up),
-                         height, words, "ANNOTATION", item.align)
+                         height, words, "ANNOTATION", item.align,
+                         item.turn)
 
     for view in sheet.views:
         if view.projection is None or not view.label_visible:

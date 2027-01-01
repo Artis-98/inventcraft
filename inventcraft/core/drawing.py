@@ -536,12 +536,14 @@ class TextField:
     bold: bool = False
     align: str = "left"         # left, centre, right
     colour: str = ""            # "" is the drawing's text colour
+    turn: float = 0.0           # degrees anticlockwise, 90 runs up the page
 
     def to_dict(self) -> Dict[str, Any]:
         return {"name": self.name, "kind": self.kind, "text": self.text,
                 "value": self.value, "x": self.x, "y": self.y,
                 "height": self.height, "bold": self.bold, "align": self.align,
-                **({"colour": self.colour} if self.colour else {})}
+                **({"colour": self.colour} if self.colour else {}),
+                **({"turn": self.turn} if self.turn else {})}
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "TextField":
@@ -551,7 +553,8 @@ class TextField:
                    height=float(d.get("height", 3.5)),
                    bold=bool(d.get("bold", False)),
                    align=str(d.get("align", "left")),
-                   colour=str(d.get("colour", "")))
+                   colour=str(d.get("colour", "")),
+                   turn=float(d.get("turn", 0.0)))
 
 
 @dataclass
@@ -639,6 +642,9 @@ class TitleBlock:
         line, ``up`` from the field's own baseline.  One line, smaller if
         it must be; when that would go under two thirds of its height,
         two lines broken at a dash, space or stop near the middle."""
+        if item.turn:
+            # its box is not the one beside it
+            return [(text, item.height, 0.0)]
         measure = measure or _estimate_width
         one = self.fitted_height(item, text, measure)
         if one >= item.height * 0.66 - 1e-9 or len(text) < 6:
@@ -678,7 +684,10 @@ class TitleBlock:
             lines.append(out.add_line(tuple(line[:2]), tuple(line[2:4])))
             if len(line) > 4 and line[4] > 0:
                 self.widths[str(lines[-1])] = line[4]
-        constrain_block(out, lines)
+        # one with a logo drawn in hundreds of lines stays as it is drawn:
+        # a dimension for each would bury it
+        if len(lines) <= 400:
+            constrain_block(out, lines)
         for item in self.fields:
             text = ("<%s>" % item.text if item.kind == PROPERTY
                     else item.value or item.text)
@@ -691,19 +700,25 @@ class TitleBlock:
                 # a sketch text starts where it is put: one that was
                 # centred or ended there is moved to start where it did,
                 # and remembers how far
-                x = item.x
+                x, y = item.x, item.y
                 if item.align != "left":
                     wide = _estimate_width(
                         "1 / 1" if "Sheet.Count" in text else
                         "A" if text.startswith("<") else text,
                         item.height, item.bold)
-                    x -= wide / 2.0 if item.align == "centre" else wide
-                    look.update(align=item.align, shift=item.x - x)
+                    back = wide / 2.0 if item.align == "centre" else wide
+                    if item.turn:
+                        x -= back * math.cos(math.radians(item.turn))
+                        y -= back * math.sin(math.radians(item.turn))
+                    else:
+                        x -= back
+                        look.update(align=item.align, shift=item.x - x)
                 if look:
                     self.looks[text] = look
-                tid = out.add_text(x, item.y, text,
+                tid = out.add_text(x, y, text,
                                    size=item.height / max(cap_ratio, 0.1),
-                                   font=font, bold=item.bold)
+                                   font=font, angle=item.turn,
+                                   bold=item.bold)
                 record = out.texts.get(tid)
                 if record is not None and record.point in out.points:
                     # where each field sits is part of the block's
@@ -773,6 +788,14 @@ class TitleBlock:
                                record.bold, record.italic, record.font))
         return pieces, texts
 
+    def drawn_turns(self) -> List[float]:
+        """How far round each text ``drawn`` gives is written, in the same
+        order, in degrees."""
+        from .sketch import Sketch
+        sketch = Sketch.from_dict(self.sketch)
+        return [record.angle % 360.0 for record in sketch.texts.values()
+                if sketch.points.get(record.point) is not None]
+
     def drawn_widths(self) -> List[float]:
         """How wide each piece ``drawn`` gives is, in the same order; 0
         for one as wide as the border's lines."""
@@ -794,15 +817,15 @@ class TitleBlock:
             (self.looks.get(words) or {}).get("empty", ""))
 
     def place_text(self, x: float, y: float, height: float, words: str,
-                   shown: str, bold: bool, pieces, measure=None
-                   ) -> Tuple[float, float, str, str]:
+                   shown: str, bold: bool, pieces, measure=None,
+                   turn: float = 0.0) -> Tuple[float, float, str, str]:
         """How a sketch block's text is drawn: (x, height, align, colour).
         One that holds a property is made smaller to stay in its cell, a
         long title say; what was typed is drawn as it was typed."""
         look = self.looks.get(words) or {}
         align = str(look.get("align", "left"))
         at = x + float(look.get("shift", 0.0))
-        if "<" in words and "\n" not in words:
+        if "<" in words and "\n" not in words and not turn:
             held = TitleBlock(width=self.width, lines=[
                 list(p) for p in pieces if abs(p[0] - p[2]) < 1e-6])
             height = held.fitted_height(
@@ -997,11 +1020,26 @@ class Border:
     left_margin: float = 20.0       # room for a filing punch
     zones: bool = True
     zone_size: float = 6.0
+    # One brought in from another program is drawn with its own lines and
+    # texts, in sheet millimetres, for a sheet of ``size``; its margins are
+    # left, bottom, right, top. On a sheet of another size it is a plain
+    # frame with these margins.
+    margins: List[float] = field(default_factory=list)
+    size: List[float] = field(default_factory=list)
+    lines: List[List[float]] = field(default_factory=list)
+    texts: List[TextField] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
-        return {"name": self.name, "margin": self.margin,
-                "left_margin": self.left_margin, "zones": self.zones,
-                "zone_size": self.zone_size}
+        out = {"name": self.name, "margin": self.margin,
+               "left_margin": self.left_margin, "zones": self.zones,
+               "zone_size": self.zone_size}
+        if self.margins:
+            out["margins"] = list(self.margins)
+        if self.lines or self.texts:
+            out["size"] = list(self.size)
+            out["lines"] = [list(v) for v in self.lines]
+            out["texts"] = [t.to_dict() for t in self.texts]
+        return out
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "Border":
@@ -1010,11 +1048,27 @@ class Border:
                    margin=float(d.get("margin", base.margin)),
                    left_margin=float(d.get("left_margin", base.left_margin)),
                    zones=bool(d.get("zones", base.zones)),
-                   zone_size=float(d.get("zone_size", base.zone_size)))
+                   zone_size=float(d.get("zone_size", base.zone_size)),
+                   margins=[float(v) for v in d.get("margins") or []],
+                   size=[float(v) for v in d.get("size") or []],
+                   lines=[[float(v) for v in line]
+                          for line in d.get("lines") or []
+                          if len(line) >= 4],
+                   texts=[TextField.from_dict(t)
+                          for t in d.get("texts") or []])
+
+    def own(self, width: float, height: float) -> bool:
+        """Whether its own lines are what is drawn on a sheet this size."""
+        return (bool(self.lines) and len(self.size) == 2
+                and abs(self.size[0] - width) < 1.0
+                and abs(self.size[1] - height) < 1.0)
 
     def frame(self, width: float, height: float
               ) -> Tuple[float, float, float, float]:
         """The rectangle the drawing lives inside, on a sheet this size."""
+        if len(self.margins) == 4:
+            left, bottom, right, top = self.margins
+            return (left, bottom, width - right, height - top)
         return (self.left_margin, self.margin,
                 width - self.margin, height - self.margin)
 

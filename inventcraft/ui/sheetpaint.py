@@ -284,6 +284,19 @@ def _border(painter: QtGui.QPainter, doc: DrawingDocument, sheet: Sheet,
     painter.setPen(_pen(layout, style))
     painter.setBrush(QtCore.Qt.NoBrush)
 
+    if border.own(width, height):
+        for line in border.lines:
+            pen = _pen(layout, style)
+            if len(line) > 4 and line[4] > 0:
+                pen.setWidthF(layout.pen_width(line[4]))
+            painter.setPen(pen)
+            painter.drawLine(QtCore.QPointF(*layout.to_device(*line[:2])),
+                             QtCore.QPointF(*layout.to_device(*line[2:4])))
+        painter.setPen(_pen(layout, style))
+        for item in border.texts:
+            _text(painter, layout, item.text, item.x, item.y, item.height,
+                  bold=item.bold, align=item.align, turn=item.turn)
+        return
     x0, y0, x1, y1 = border.frame(width, height)
     a = layout.to_device(x0, y1)
     b = layout.to_device(x1, y0)
@@ -432,7 +445,8 @@ def _title_block(painter: QtGui.QPainter, doc: DrawingDocument, sheet: Sheet,
         values = dwg.properties_for(doc, sheet, model_properties)
         text_style = doc.styles.get("text", dwg.Style())
         painter.setPen(QtGui.QPen(QtGui.QColor(text_style.colour)))
-        for x, y, size, words, bold, italic, family in texts:
+        for (x, y, size, words, bold, italic, family), turn in zip(
+                texts, block.drawn_turns()):
             if words.strip() == "<%s>" % dwg.SYMBOL_KEY:
                 _projection(painter, layout, doc, origin[0] + x, origin[1] + y,
                         size * cap_ratio(family or drawing_font()))
@@ -446,11 +460,15 @@ def _title_block(painter: QtGui.QPainter, doc: DrawingDocument, sheet: Sheet,
             cap = size * cap_ratio(family or drawing_font())
             shown = block.words_for(words, values)
             x, cap, align, colour = block.place_text(
-                x, y, cap, words, shown, bold, pieces, text_width)
+                x, y, cap, words, shown, bold, pieces, text_width, turn)
+            a = math.radians(turn)
             for index, line in enumerate(shown.split(chr(10))):
-                _text(painter, layout, line, origin[0] + x,
-                      origin[1] + y - index * size * 1.2, cap, bold=bold,
-                      align=align, colour=colour or text_style.colour)
+                down = index * size * 1.2
+                _text(painter, layout, line,
+                      origin[0] + x + math.sin(a) * down,
+                      origin[1] + y - math.cos(a) * down, cap, bold=bold,
+                      align=align, colour=colour or text_style.colour,
+                      turn=turn)
         font = painter.font()
         font.setFamily(drawing_font())
         font.setItalic(False)
@@ -480,7 +498,7 @@ def _title_block(painter: QtGui.QPainter, doc: DrawingDocument, sheet: Sheet,
         for words, height, up in block.fit(item, content, text_width):
             _text(painter, layout, words, origin[0] + item.x,
                   origin[1] + item.y + up, height, bold=item.bold,
-                  align=item.align)
+                  align=item.align, turn=item.turn)
 
 
 def text_width(text: str, height_mm: float, bold: bool = False) -> float:

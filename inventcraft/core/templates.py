@@ -19,9 +19,11 @@ from dataclasses import dataclass
 from typing import List, Optional
 
 from . import drawing as dwg
-from . import fileformat, titleblocks
+from . import cadfile, fileformat, titleblocks, titleread
 
 FOLDER = "Templates"
+# a drawing of another program whose border and title block can be taken
+OTHERS = (".dwg", ".dxf")
 
 
 @dataclass
@@ -31,6 +33,7 @@ class Template:
     name: str
     path: str
     builtin: bool = False
+    said: str = ""              # what came of one just brought in
 
     @property
     def label(self) -> str:
@@ -159,7 +162,21 @@ def choose_default(kind: str, units: str, name: str) -> None:
 
 def bring_in(path: str, kind: str) -> Template:
     """A file from anywhere made a template: a copy of it in the Templates
-    folder.  One there already by its name is never written over."""
+    folder.  One there already by its name is never written over.
+
+    Of a DWG or DXF it is the border and the title block, on a sheet of
+    its size."""
+    if kind == fileformat.DRAWING and path.lower().endswith(
+            OTHERS + (".idw",)):
+        found = titleread.read(path)
+        folder = shared_folder()
+        if not folder:
+            raise cadfile.CadError("there is no Templates folder")
+        name = os.path.splitext(os.path.basename(path))[0]
+        there = _free(folder, name, fileformat.EXTENSIONS[kind])
+        made = found.document.save(there)
+        return Template(name=os.path.splitext(os.path.basename(made))[0],
+                        path=made, said=found.summary())
     if fileformat.peek(path).type != kind:
         raise ValueError("%s is not a %s" % (
             os.path.basename(path),
@@ -171,11 +188,8 @@ def bring_in(path: str, kind: str) -> Template:
     there = os.path.join(folder, name + ending)
     if os.path.exists(there) and os.path.samefile(path, there):
         return Template(name=name, path=there)
-    os.makedirs(folder, exist_ok=True)
-    plain, n = name, 1
-    while os.path.exists(os.path.join(folder, name + ending)):
-        n += 1
-        name = "%s (%d)" % (plain, n)
+    there = _free(folder, name, ending)
+    name = os.path.splitext(os.path.basename(there))[0]
     # through the document and not copied: a drawing leaves its views, and
     # what the file finds by its own folder is found from the new one
     if kind == fileformat.DRAWING:
@@ -188,6 +202,16 @@ def bring_in(path: str, kind: str) -> Template:
         document = Document.load(path)
     return Template(name=name, path=document.save(
         os.path.join(folder, name + ending)))
+
+
+def _free(folder: str, name: str, ending: str) -> str:
+    """Where a file of this name can go without writing over another."""
+    os.makedirs(folder, exist_ok=True)
+    plain, n = name, 1
+    while os.path.exists(os.path.join(folder, name + ending)):
+        n += 1
+        name = "%s (%d)" % (plain, n)
+    return os.path.join(folder, name + ending)
 
 
 def by_kind(project_dir: str = "") -> "dict":

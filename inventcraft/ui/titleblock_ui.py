@@ -91,13 +91,14 @@ class _Preview(QtWidgets.QWidget):
                 item.value or item.text)
             if item.kind == dwg.PROPERTY:
                 text = "<%s>" % item.text
-            at = self._to_widget(item.x, item.y)
             width = QtGui.QFontMetricsF(font).horizontalAdvance(text)
-            if item.align in ("centre", "center"):
-                at.setX(at.x() - width / 2)
-            elif item.align == "right":
-                at.setX(at.x() - width)
-            p.drawText(at, text)
+            back = (width / 2 if item.align in ("centre", "center")
+                    else width if item.align == "right" else 0.0)
+            p.save()
+            p.translate(self._to_widget(item.x, item.y))
+            p.rotate(-item.turn)
+            p.drawText(QtCore.QPointF(-back, 0.0), text)
+            p.restore()
         p.end()
 
     def mousePressEvent(self, event) -> None:
@@ -364,6 +365,12 @@ class BorderDialog(QtWidgets.QDialog):
         self.zones = QtWidgets.QCheckBox("Zones with letters and numbers")
         self.zones.setChecked(border.zones)
         self.zone_size = spin(border.zone_size, 1.0, 30.0)
+        # one brought in from a DWG or DXF is drawn as it was there
+        self.own = QtWidgets.QCheckBox("As in the file it came from")
+        self.own.setChecked(bool(border.lines))
+        self.own.toggled.connect(self._own_changed)
+        if border.lines:
+            form.addRow("", self.own)
         form.addRow("Margin", self.margin)
         form.addRow("Left margin", self.left)
         form.addRow("", self.zones)
@@ -371,9 +378,18 @@ class BorderDialog(QtWidgets.QDialog):
         from .drawing_forms import bottom_row
         bottom_row(self, root, "Every sheet using this border changes with "
                    "it")
+        self._own_changed(self.own.isChecked())
+
+    def _own_changed(self, own: bool) -> None:
+        for box in (self.margin, self.left, self.zones, self.zone_size):
+            box.setEnabled(not own)
 
     def apply(self) -> None:
         border = self.doc.borders[self.name]
+        if self.own.isChecked():
+            return
+        border.margins, border.size = [], []
+        border.lines, border.texts = [], []
         border.margin = self.margin.value()
         border.left_margin = self.left.value()
         border.zones = self.zones.isChecked()

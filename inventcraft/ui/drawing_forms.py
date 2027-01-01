@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from types import SimpleNamespace
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -555,6 +556,26 @@ class SheetPicture(QtWidgets.QWidget):
         p.end()
 
 
+def _asked_by(doc, sheet) -> List[str]:
+    """The properties a sheet's title block shows that InventCraft has no
+    field for: what one brought in from a DWG or DXF calls them."""
+    block = doc.title_blocks.get(sheet.title_block)
+    if block is None:
+        return []
+    texts = ["<%s>" % f.text if f.kind == dwg.PROPERTY else f.text
+             for f in block.fields]
+    texts += [str(t.get("text", "")) for t
+              in (block.sketch or {}).get("texts") or []]
+    out: List[str] = []
+    for text in texts:
+        for key in re.findall(r"<Drawing\.([^<>:]+)", text):
+            if "Drawing." + key not in dwg.PROPERTY_KEYS \
+                    and "Drawing." + key != dwg.SYMBOL_KEY \
+                    and key not in out:
+                out.append(key)
+    return out
+
+
 class SheetDialog(DrawForm):
     """Inventor's Edit Sheet: Format on the left, Orientation on the right,
     then the border and title block and what the block asks for."""
@@ -662,6 +683,11 @@ class SheetDialog(DrawForm):
         self.tolerances.setToolTip(
             "What holds for every dimension with no tolerance of its own")
         form.addRow("General Tolerances", self.tolerances)
+        # and what its own title block asks for by another name
+        self.asked = {}
+        for name in _asked_by(doc, sheet):
+            self.asked[name] = QtWidgets.QLineEdit(held.get(name, ""))
+            form.addRow(name, self.asked[name])
         self.root.addWidget(box)
         self.finish()
         self.size.currentIndexChanged.connect(lambda _i: self._measure())
@@ -698,6 +724,7 @@ class SheetDialog(DrawForm):
         said = [("Title", self.title.text()),
                 ("CheckedBy", self.checked.text()),
                 ("Tolerances", self.tolerances.currentText())]
+        said += [(name, edit.text()) for name, edit in self.asked.items()]
         if self.revision.isEnabled() and (
                 self.revision.text().strip()
                 or "Revision" in self.doc.properties):
