@@ -43,6 +43,116 @@ def manager() -> core.ProjectManager:
     return core.ProjectManager(SettingsStore(), home=documents or None)
 
 
+def trouble_text(why: str, folder: str) -> str:
+    """Why files cannot be written in a folder, in words, and what helps."""
+    if why == core.MISSING:
+        return ("%s is not there and cannot be made. If Documents was moved "
+                "to OneDrive or another drive, check that it is connected."
+                % folder)
+    if why == core.PROTECTED:
+        return ("Windows does not let InventCraft write in %s. This is "
+                "usually Controlled folder access, its protection against "
+                "ransomware. To allow InventCraft: Windows Security, Virus "
+                "and threat protection, Manage ransomware protection, Allow "
+                "an app through Controlled folder access, then add "
+                "InventCraft.exe." % folder)
+    if why == core.DAMAGED:
+        return ("The project file in %s cannot be read. It was left as it is."
+                % folder)
+    return ("InventCraft cannot write in %s. The folder is read only, "
+            "belongs to somebody else, or its disk is full." % folder)
+
+
+class ElsewhereNote(QtWidgets.QFrame):
+    """On the home page: documents go somewhere else than expected, why,
+    and the ways to change that.  Hidden when all is well."""
+
+    changed = QtCore.Signal()
+
+    def __init__(self, projects: core.ProjectManager, parent=None) -> None:
+        super().__init__(parent)
+        self.projects = projects
+        self._read = None
+        self.setObjectName("elsewhere_note")
+        self.setStyleSheet(
+            "#elsewhere_note { border: 1px solid %s; border-radius: 6px; }"
+            % C.accent)
+        box = QtWidgets.QVBoxLayout(self)
+        box.setContentsMargins(14, 10, 14, 10)
+        box.setSpacing(8)
+        self.text = QtWidgets.QLabel()
+        self.text.setWordWrap(True)
+        self.text.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+        box.addWidget(self.text)
+        row = QtWidgets.QHBoxLayout()
+        self.choose_button = QtWidgets.QPushButton("Choose Folder...")
+        self.choose_button.clicked.connect(self.choose)
+        row.addWidget(self.choose_button)
+        self.again_button = QtWidgets.QPushButton("Try Again")
+        self.again_button.clicked.connect(self.again)
+        row.addWidget(self.again_button)
+        self.keep_button = QtWidgets.QPushButton("Keep This Folder")
+        self.keep_button.clicked.connect(self.keep)
+        row.addWidget(self.keep_button)
+        row.addStretch(1)
+        box.addLayout(row)
+        self.hide()
+
+    def refresh(self) -> None:
+        said = self.projects.elsewhere()
+        if said is None or said == self._read:
+            self.hide()
+            return
+        if not said["used"]:
+            head = ("No folder was found to keep documents in. Choose one "
+                    "before you save.")
+        elif said["used"] == said["wanted"]:
+            head = ("This project can be opened, but nothing can be saved "
+                    "in its folder.")
+        else:
+            head = "New documents go in %s." % said["used"]
+        self.text.setText("%s\n%s" % (
+            head, trouble_text(said["why"], said["wanted"])))
+        self.keep_button.setVisible(bool(said["used"]))
+        self.show()
+
+    def choose(self) -> None:
+        folder = QtWidgets.QFileDialog.getExistingDirectory(
+            self, "Folder for your documents", os.path.expanduser("~"))
+        if folder:
+            self._use(folder)
+
+    def again(self) -> None:
+        said = self.projects.elsewhere()
+        if said is None:
+            self.changed.emit()
+            return
+        why = core.write_trouble(said["wanted"])
+        if why:
+            QtWidgets.QMessageBox.warning(
+                self, "Try Again", trouble_text(why, said["wanted"]))
+        elif said["used"] == said["wanted"]:
+            self.changed.emit()
+        else:
+            self._use(said["wanted"])
+
+    def keep(self) -> None:
+        self._read = self.projects.elsewhere()
+        self.projects.accept_elsewhere()
+        self.hide()
+
+    def _use(self, folder: str) -> None:
+        why = core.write_trouble(folder)
+        try:
+            if why:
+                raise core.ProjectError(trouble_text(why, folder))
+            self.projects.use_folder(folder)
+        except core.ProjectError as exc:
+            QtWidgets.QMessageBox.warning(self, "Choose Folder", str(exc))
+            return
+        self.changed.emit()
+
+
 class ProjectsDialog(QtWidgets.QDialog):
     """Inventor's Projects window: the list, and which one is in use."""
 

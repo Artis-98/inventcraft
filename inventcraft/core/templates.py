@@ -69,12 +69,35 @@ def shared_folder() -> str:
         folder = ""
     if folder and os.path.isdir(folder):
         return folder
-    folder = default_folder()
+    for folder in _default_folders():
+        try:
+            seed(folder)
+            return folder
+        except Exception:
+            # Documents gone or closed to us: templates somebody put there
+            # can still be read, and count for more than the standard ones
+            if _has_templates(folder):
+                return folder
+    return ""
+
+
+def _default_folders() -> List[str]:
+    """default_folder, and where the templates go when it cannot be
+    written in."""
+    if os.environ.get("INVENTCRAFT_TEMPLATES_DIR"):
+        return [default_folder()]
+    from . import prefs
+    return [default_folder(),
+            os.path.join(os.path.expanduser("~"), "InventCraft", FOLDER),
+            os.path.join(prefs.config_dir(), FOLDER)]
+
+
+def _has_templates(folder: str) -> bool:
     try:
-        seed(folder)
-    except Exception:
-        return folder if os.path.isdir(folder) else ""
-    return folder
+        return any(name.lower().endswith(tuple(fileformat.EXTENSIONS.values()))
+                   for name in os.listdir(folder))
+    except OSError:
+        return False
 
 
 # The standard templates: a part and an assembly in millimetres and in

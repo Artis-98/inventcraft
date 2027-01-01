@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import json
 import os
+import sys
+import tempfile
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
@@ -82,7 +84,7 @@ class Project:
                 break
             if not entry.get("pinned"):
                 self.recent.remove(entry)
-        self.save()
+        self._save_recent()
 
     def pin(self, path: str, on: bool = True) -> None:
         """Keep a document at the head of the list, or let it go again."""
@@ -92,7 +94,7 @@ class Project:
                 entry.pop("pinned", None)
                 if on:
                     entry["pinned"] = True
-        self.save()
+        self._save_recent()
 
     def recent_in_order(self) -> List[Dict[str, Any]]:
         """The pinned ones first, and each lot latest first."""
@@ -102,11 +104,11 @@ class Project:
         self.recent = [e for e in self.recent
                        if os.path.normcase(e.get("path", ""))
                        != os.path.normcase(path)]
-        self.save()
+        self._save_recent()
 
     def clear_recent(self) -> None:
         self.recent = []
-        self.save()
+        self._save_recent()
 
     def relink(self, old_path: str, new_path: str) -> int:
         """A document on the list found again somewhere else: point it
@@ -125,7 +127,7 @@ class Project:
                     entry["path"] = moved
                     mended += 1
         if mended:
-            self.save()
+            self._save_recent()
         return mended
 
     def forget_paths(self, paths) -> int:
@@ -137,8 +139,17 @@ class Project:
         removed = len(self.recent) - len(kept)
         if removed:
             self.recent = kept
-            self.save()
+            self._save_recent()
         return removed
+
+    def _save_recent(self) -> None:
+        """The list written down where that can be done.  In a folder that
+        is read only, or gone, it is kept until the program closes: opening
+        a document must not fail for the sake of the list."""
+        try:
+            self.save()
+        except ProjectError:
+            pass
 
     # ------------------------------------------------------- the file itself
 
@@ -352,7 +363,51 @@ def view_for_up(up: str):
 def documents_folder(home: Optional[str] = None) -> str:
     """Where a fresh install puts its first project."""
     base = home or os.path.join(os.path.expanduser("~"), "Documents")
-    return os.path.join(base, DEFAULT_FOLDER)
+    return os.path.normpath(os.path.join(base, DEFAULT_FOLDER))
+
+
+def default_folders(home: Optional[str] = None) -> List[str]:
+    """Where the first project may go, the best first: Documents, then the
+    user's own folder, then beside the settings."""
+    from . import prefs
+    folders = [documents_folder(home),
+               os.path.join(os.path.expanduser("~"), DEFAULT_FOLDER),
+               os.path.join(prefs.config_dir(), "Projects")]
+    return [f for n, f in enumerate(folders)
+            if os.path.normcase(f) not in map(os.path.normcase, folders[:n])]
+
+
+# why a folder cannot be written in
+MISSING = "missing"             # it is not there, and cannot be made
+PROTECTED = "protected"         # Windows keeps programs out of it
+READ_ONLY = "read only"         # no right to write, or a full disk
+DAMAGED = "damaged"             # the project file in it cannot be read
+
+
+def write_trouble(folder: str) -> str:
+    """"" for a folder that files can be written in, made if need be;
+    otherwise why not: MISSING, PROTECTED or READ_ONLY.
+
+    Controlled folder access, Windows' protection against ransomware,
+    answers a program it does not know with "file not found" for a folder
+    that is there, so that answer is told apart from a folder gone."""
+    try:
+        os.makedirs(folder, exist_ok=True)
+        handle, path = tempfile.mkstemp(prefix=".inventcraft-", dir=folder)
+        os.close(handle)
+        os.remove(path)
+        return ""
+    except OSError as exc:
+        above = os.path.abspath(folder)
+        while not os.path.isdir(above) and os.path.dirname(above) != above:
+            above = os.path.dirname(above)
+        there = os.path.isdir(folder) or os.path.normcase(above) \
+            == os.path.normcase(os.path.dirname(os.path.abspath(folder)))
+        if not there:
+            return MISSING
+        if isinstance(exc, FileNotFoundError) and sys.platform == "win32":
+            return PROTECTED
+        return READ_ONLY
 
 
 class ProjectManager:
@@ -365,6 +420,8 @@ class ProjectManager:
 
     ACTIVE = "project/active"
     KNOWN = "project/known"
+    # the folder the first project was meant for, and why it is not there
+    ELSEWHERE = "project/elsewhere"
 
     def __init__(self, store, home: Optional[str] = None) -> None:
         self.store = store
@@ -373,6 +430,8 @@ class ProjectManager:
         # what bringing a git project's files and text together came to,
         # when there is something to say (gittree.Synced)
         self.synced = None
+        # a project held in memory only, when no folder at all will take one
+        self._nowhere: Optional[Project] = None
 
     # ------------------------------------------------------------- the list
 
@@ -502,18 +561,88 @@ class ProjectManager:
         return self.ensure_default()
 
     def ensure_default(self) -> Project:
-        """The project a fresh install starts in: Documents, ready to use."""
-        folder = documents_folder(self.home)
+        """The project a fresh install starts in: Documents, ready to use.
+
+        When Documents is missing, read only or protected, the next folder
+        that takes one (default_folders); elsewhere() then says so.  Never
+        an error: the program opens whatever the folders are like."""
+        if self._nowhere is not None:
+            return self._nowhere
+        folders = default_folders(self.home)
+        for folder in folders:
+            project = self._default_in(folder)
+            if project is None:
+                continue
+            self.store.set(self.ELSEWHERE, "" if folder == folders[0]
+                           else json.dumps({
+                               "project": project.path,
+                               "wanted": folders[0],
+                               "why": write_trouble(folders[0])
+                               or DAMAGED}))
+            self.store.set(self.ACTIVE, project.path)
+            self.add(project)
+            self._cache[os.path.normcase(project.path)] = project
+            return project
+        self._nowhere = Project(created=fileformat.now())
+        return self._nowhere
+
+    @staticmethod
+    def _default_in(folder: str) -> Optional[Project]:
+        """The first project in this folder, made if there is none; None
+        where that cannot be done.  One already there is only read."""
         path = os.path.join(folder, DEFAULT_NAME + EXTENSION)
-        if os.path.isfile(path):
-            project = Project.load(path)
-        else:
+        try:
+            if os.path.isfile(path):
+                return Project.load(path)
             project = Project(name=DEFAULT_NAME, path=path,
                               created=fileformat.now())
             project.save()
-        self.store.set(self.ACTIVE, project.path)
-        self.add(project)
-        self._cache[os.path.normcase(project.path)] = project
+            return project
+        except ProjectError:
+            return None
+
+    def elsewhere(self) -> Optional[Dict[str, str]]:
+        """What to tell about where documents go, or None when all is well.
+
+        "wanted" is the folder that could not be used and "why" the reason
+        (write_trouble); "used" is the one taken instead: the same folder
+        when a project that exists is in one that can only be read, and ""
+        when no folder was found."""
+        project = self.active()
+        if not project.path:
+            wanted = documents_folder(self.home)
+            return {"wanted": wanted, "used": "",
+                    "why": write_trouble(wanted) or READ_ONLY}
+        try:
+            said = json.loads(self.store.get(self.ELSEWHERE, "") or "{}")
+        except (json.JSONDecodeError, TypeError):
+            said = {}
+        if isinstance(said, dict) and said.get("wanted") and os.path.normcase(
+                str(said.get("project"))) == os.path.normcase(project.path):
+            return {"wanted": str(said["wanted"]), "used": project.folder,
+                    "why": str(said.get("why") or READ_ONLY)}
+        try:
+            # opened for writing and left as it is: nothing is made or
+            # changed in a folder where all is well
+            with open(project.path, "r+b"):
+                return None
+        except OSError:
+            why = write_trouble(project.folder)
+        return {"wanted": project.folder, "used": project.folder,
+                "why": why} if why else None
+
+    def accept_elsewhere(self) -> None:
+        """The person has read it, and the folder in use is fine."""
+        self.store.set(self.ELSEWHERE, "")
+
+    def use_folder(self, folder: str) -> Project:
+        """Work in this folder from now on: in the project called Default
+        there, or a new one.  ProjectError when it cannot be written in."""
+        path = os.path.join(os.path.abspath(folder), DEFAULT_NAME + EXTENSION)
+        project = self.activate(path) if os.path.isfile(path) \
+            else self.create(DEFAULT_NAME, folder)
+        self._nowhere = None
+        self.store.set(self.ELSEWHERE, "")
         return project
 
     def create(self, name: str, folder: str, activate: bool = True) -> Project:
