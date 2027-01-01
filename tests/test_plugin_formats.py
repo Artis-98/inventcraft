@@ -358,6 +358,176 @@ check("a pin from XZ toward +Y, bored from its top face",
       abs(m["bbox"][0][2] + 15) < 1e-6 and abs(m["bbox"][1][1] - 20) < 1e-6,
       m)
 
+# the rest of what a part is made with, each against its size worked out
+def cmd(command, /, **prm):
+    return {"command": command, "params": prm}
+
+
+def box_on(name, x0, y0, x1, y1, z=0.0, plane=None):
+    """A sketch of one rectangle, lines l1 to l4."""
+    p = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+    return [cmd("sketch.create", name=name, plane=plane or {
+                "origin": [0, 0, z], "x_dir": [1, 0, 0],
+                "y_dir": [0, 1, 0]}),
+            cmd("sketch.line", points=[p[0], p[1]]),
+            cmd("sketch.line", points=["l1.end", p[2]]),
+            cmd("sketch.line", points=["l2.end", p[3]]),
+            cmd("sketch.line", points=["l3.end", "l1.start"]),
+            cmd("sketch.finish")]
+
+
+def round_on(name, x, y, r, z=0.0):
+    return [cmd("sketch.create", name=name, plane={
+                "origin": [0, 0, z], "x_dir": [1, 0, 0],
+                "y_dir": [0, 1, 0]}),
+            cmd("sketch.circle.center", center=[x, y], radius=r),
+            cmd("sketch.finish")]
+
+
+def pad(sketch, at, name, distance, operation="new", **more):
+    return [cmd("solid.extrude", sketch=sketch, profiles=[{"point": at}],
+                name=name, operation=operation, distance=distance, **more)]
+
+
+def made(label, commands):
+    got, said, _props = inv.translate({"commands": commands}, None)
+    path = runner.part(label, got, "", {}, "")
+    return runner.measure(path), Document.load(path), got
+
+
+def sized(label, commands, volume, low=None, high=None):
+    try:
+        m, _doc, _steps = made(label, commands)
+    except Exception as exc:                            # noqa: BLE001
+        check(label, False, exc)
+        return
+    near = all(want is None or all(abs(a - b) < 1e-4 for a, b in
+                                   zip(want, have))
+               for want, have in ((low, m["bbox"][0]), (high, m["bbox"][1])))
+    check(label, abs(m["volume"] - volume) < 1e-3 * volume / 100 and near, m)
+
+
+PLATE = box_on("S1", 0, 0, 40, 20) + pad("S1", [20, 10], "Plate", "10 mm",
+                                         body_name="Solid1")
+lean = 10 * math.tan(math.radians(10))
+sized("an extrusion opens with a taper above 0",
+      box_on("S1", 0, 0, 20, 20) + pad("S1", [10, 10], "Lean", "10 mm",
+                                       taper="10 deg"),
+      ((20 + 2 * lean) ** 3 - 20 ** 3) / (6 * lean) * 10)
+sized("an extrusion with a distance each way",
+      box_on("S1", 0, 0, 20, 20) + pad("S1", [10, 10], "Two", "10 mm",
+                                       distance2="5 mm"),
+      6000, (0, 0, -5), (20, 20, 10))
+sized("a circular pattern about an axis that is no axis of the part",
+      PLATE + round_on("S2", 15, 10, 1) + pad("S2", [15, 10], "Bore",
+                                              "10 mm", "cut")
+      + [cmd("solid.pattern.circular", features=["Bore"], name="Round",
+             axis={"origin": [20, 10, 0], "dir": [0, 0, 1]}, count="4")],
+      8000 - 4 * math.pi * 10)
+sized("a circular pattern over part of a turn",
+      round_on("S1", 20, 0, 2) + pad("S1", [20, 0], "Pin", "10 mm",
+                                     body_name="Solid1")
+      + [cmd("solid.pattern.circular", bodies=["Solid1"], name="Part",
+             axis={"origin": [0, 0, 0], "dir": [0, 0, 1]}, count="3",
+             angle="90 deg")],
+      3 * math.pi * 40, (-2, -2, 0), (22, 22, 10))
+sized("a pattern along a slant",
+      PLATE + round_on("S2", 5, 5, 1) + pad("S2", [5, 5], "Bore", "10 mm",
+                                            "cut")
+      + [cmd("solid.pattern.rectangular", features=["Bore"], name="Row",
+             dir1=[3, 1, 0], count1="3", spacing1="10 mm")],
+      8000 - 3 * math.pi * 10)
+sized("a sweep round a corner",
+      [cmd("sketch.create", name="P", plane="XY"),
+       cmd("sketch.line", points=[[0, 0], [50, 0]]),
+       cmd("sketch.line", points=["l1.end", [50, 30]]),
+       cmd("sketch.finish")]
+      + box_on("S1", -2, -2, 2, 2, plane={
+          "origin": [0, 0, 0], "x_dir": [0, 1, 0], "y_dir": [0, 0, 1]})
+      + [cmd("solid.sweep", sketch="S1", profiles=[{"point": [0, 0]}],
+             path_sketch="P", path=["l1", "l2"], name="Sweep1",
+             operation="new", body_name="Solid1")],
+      16 * 80, (0, -2, -2), (52, 30, 2))
+sized("a loft between two squares",
+      box_on("S1", -10, -10, 10, 10) + box_on("S2", -5, -5, 5, 5, z=12)
+      + [cmd("solid.loft", name="Loft1", operation="new", sections=[
+          {"sketch": "S1", "profiles": [{"point": [0, 0]}]},
+          {"sketch": "S2", "profiles": [{"point": [0, 0]}]}])],
+      12 * (400 + 100 + 200) / 3.0)
+sized("a solid split and one piece taken away",
+      PLATE + [cmd("solid.split_body", body="Solid1", name="Split1",
+                   body_name="Split1 (removed)",
+                   plane={"origin": [30, 0, 0], "normal": [-1, 0, 0]}),
+               cmd("solid.remove", bodies=["Split1 (removed)"],
+                   name="Split1_2")],
+      6000, (0, 0, 0), (30, 20, 10))
+sized("a solid turned about a line beside it, and moved",
+      PLATE + [cmd("solid.move", bodies=["Solid1"], name="Move1",
+                   translate=["1 mm", "0 mm", "5 mm"], origin=[40, 0, 0],
+                   axis=[0, 0, 1], angle="90 deg")],
+      8000, (21, -40, 5), (41, 0, 15))
+sized("one solid cut out of another",
+      PLATE + box_on("S2", 30, 0, 50, 20)
+      + pad("S2", [40, 10], "Second", "4 mm", body_name="Solid2")
+      + [cmd("solid.combine", target="Solid1", tools=["Solid2"],
+             operation="cut", keep_tools=False, name="Combine1")],
+      8000 - 800)
+sized("a face moved, and another one pushed out",
+      PLATE + [cmd("solid.transform_face", face=[40, 10, 5], body="Solid1",
+                   translate=[5, 0, 0], name="Move1"),
+               cmd("solid.offset_face", faces=[[20, 10, 10]], body="Solid1",
+                   distance="2 mm", name="Size1")],
+      45 * 20 * 12, (0, 0, 0), (45, 20, 12))
+sized("a ring half a turn about an edge, as much to both sides",
+      box_on("S1", 10, 0, 14, 5)
+      + [cmd("solid.revolve", sketch="S1", profiles=[{"point": [12, 2]}],
+             name="Ring", operation="new", angle="180 deg",
+             direction="symmetric", axis={"origin": [4, 0, 0],
+                                          "dir": [0, 1, 0]})],
+      math.pi * (100 - 36) * 5 / 2)
+import numpy as np  # noqa: E402
+for about, angle in (((1, 2, 3), 40), ((0, 1, 0), 90), ((0, -1, 0), 90),
+                     ((1, 0, 0), 200), ((-1, 1, 0), 180)):
+    turn, back = inv._turn(about, (3, -2, 7), angle)
+    c, s = np.cos(np.radians(turn)), np.sin(np.radians(turn))
+    r = (np.array([[c[2], -s[2], 0], [s[2], c[2], 0], [0, 0, 1]])
+         @ np.array([[c[1], 0, s[1]], [0, 1, 0], [-s[1], 0, c[1]]])
+         @ np.array([[1, 0, 0], [0, c[0], -s[0]], [0, s[0], c[0]]]))
+    k = np.array(about) / np.linalg.norm(about)
+    p, o = np.array([5.0, 1.0, -4.0]), np.array([3.0, -2.0, 7.0])
+    q, a = p - o, math.radians(angle)
+    want = o + q * math.cos(a) + np.cross(k, q) * math.sin(a) \
+        + k * (k @ q) * (1 - math.cos(a))
+    check("a turn of %s about %s is the same in three" % (angle, about),
+          np.abs(r @ p + np.array(back) - want).max() < 1e-9, (turn, back))
+
+# a sketch that says something its own drawing does not: that is left out,
+# and the rest kept
+wrong = box_on("S1", 0, 0, 40, 20)
+wrong[5:5] = [cmd("sketch.constraint.parallel", a="l1", b="l3"),
+              cmd("sketch.constraint.parallel", a="l1", b="l2")]
+m, doc, got = made("Wrong", wrong + pad("S1", [20, 10], "Plate", "10 mm"))
+kinds = [c["kind"] for s in got if s["op"] == "sketch"
+         for c in s["sketch"]["constraints"]]
+check("only the constraint the drawing contradicts is left out",
+      kinds.count("parallel") == 1 and abs(m["volume"] - 8000) < 1e-3,
+      (kinds, m["volume"]))
+
+# edges projected from the part as it stands, twice: it is carried on with,
+# not built again from nothing
+twice = PLATE + [
+    cmd("sketch.create", name="S2", plane={
+        "origin": [0, 0, 10], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}),
+    cmd("sketch.project", refs=[{"edge": [20, 0, 10]}]),
+    cmd("sketch.circle.center", center=[10, 10], radius=3),
+    cmd("sketch.finish")] + pad("S2", [10, 10], "Boss", "5 mm", "join") + [
+    cmd("sketch.create", name="S3", plane={
+        "origin": [0, 0, 15], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}),
+    cmd("sketch.project", refs=[{"edge": [13, 10, 15]}]),
+    cmd("sketch.finish")] + pad("S3", [10, 10], "Top", "5 mm", "join")
+sized("edges projected from the part as it is by then", twice,
+      8000 + math.pi * 90, (0, 0, 0), (40, 20, 20))
+
 # looks and materials, in InventCraft's own
 from inventcraft.core import materials as mats  # noqa: E402
 looks = sys.modules["inventcraft_plugin_inventor_fusion_import.looks"]
@@ -393,21 +563,50 @@ check("a part takes the look and the material it is given",
 
 # what it cannot rebuild
 try:
-    inv.translate({"commands": RECT + [{"command": "solid.loft",
+    inv.translate({"commands": RECT + [{"command": "solid.emboss",
                                         "params": {}}]}, None)
-    check("a loft is said, not guessed", False)
+    check("an emboss is said, not guessed", False)
 except inv.Unsupported as exc:
-    check("a loft is said, not guessed", "loft" in str(exc), exc)
+    check("an emboss is said, not guessed", "emboss" in str(exc), exc)
 
 # the reader's download is pinned
 tool = sys.modules["inventcraft_plugin_inventor_fusion_import.tool"]
 check("the reader is pinned to one release with hashes",
       tool.VERSION and all(len(a[2]) == 64 for a in tool.ASSETS.values()))
-shipped = tool._in(os.path.join(tool.BUNDLED, tool.platform_key()))
+base = os.path.join(tool.BUNDLED, tool.platform_key())
+shipped = tool._in(base) if tool._stamp(base) == tool.VERSION else ""
 check("a build carries the reader; from source it is found or asked for",
       tool.find(os.path.join(WORK, "nothing")) == (
           shipped or os.environ.get("INVENTCRAFT_AUTODESK2SC", "")),
       (shipped, tool.find(os.path.join(WORK, "nothing"))))
+
+# an older release left by an earlier build is fetched again, not shipped
+keep = tool.BUNDLED, tool.fetch
+tool.BUNDLED = os.path.join(WORK, "bin")
+old = os.path.join(tool.BUNDLED, tool.platform_key())
+fetched = []
+
+
+def fetch(target, progress=None):
+    fetched.append(target)
+    os.makedirs(target)
+    with open(os.path.join(target, tool.EXE), "w") as fh:
+        fh.write("new")
+    return os.path.join(target, tool.EXE)
+
+
+try:
+    os.makedirs(old)
+    with open(os.path.join(old, tool.EXE), "w") as fh:
+        fh.write("old")
+    tool.fetch = fetch
+    if tool.platform_key() in tool.ASSETS:
+        first, second = tool.bundle(), tool.bundle()
+        check("a build never ships an older release it finds lying there",
+              fetched == [old] and first == second
+              and open(first).read() == "new", fetched)
+finally:
+    tool.BUNDLED, tool.fetch = keep
 
 
 class No:

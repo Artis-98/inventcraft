@@ -3109,6 +3109,31 @@ def region_bounds(face: TopoDS_Shape, sketch: Sketch) -> Tuple[int, ...]:
     return () if left else tuple(sorted(out))
 
 
+# the inside points of regions too thin for a coarse grid, by outline
+_THIN: Dict[Any, Tuple[float, float]] = {}
+
+
+def _keep_thin(key, at) -> None:
+    if len(_THIN) >= 4096:
+        _THIN.clear()
+    _THIN[key] = at
+
+
+def _outline_key(face: TopoDS_Face, sketch: Sketch):
+    """What an inside point is worked out from: the plane, and the ends and
+    middle of every edge."""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    out = [tuple(sketch.plane.origin), tuple(sketch.plane.normal),
+           tuple(sketch.plane.xdir)]
+    for edge in explore(face, TopAbs_EDGE):
+        curve = BRepAdaptor_Curve(TopoDS.Edge_s(edge))
+        a, b = curve.FirstParameter(), curve.LastParameter()
+        for t in (a, (2 * a + b) / 3, (a + b) / 2, b):
+            p = curve.Value(t)
+            out.append((p.X(), p.Y(), p.Z()))
+    return tuple(out)
+
+
 def _inside_point(face: TopoDS_Face, sketch: Sketch) -> Tuple[float, float]:
     """A point that really lies on the face, in sketch coordinates.
 
@@ -3143,14 +3168,24 @@ def _inside_point(face: TopoDS_Face, sketch: Sketch) -> Tuple[float, float]:
         # coarse first, then finer: a tube's wall is a thin ring round a
         # hole the centre falls in, and a coarse grid can miss it entirely
         for steps in (12, 48, 192):
+            if steps == 192:
+                # half a second for the thin wall of a floor plan, asked
+                # again by every feature on the sketch
+                thin = _outline_key(face, sketch)
+                if thin in _THIN:
+                    return _THIN[thin]
             for i in range(1, steps):
                 for j in range(1, steps):
                     u = umin + (umax - umin) * i / steps
                     v = vmin + (vmax - vmin) * j / steps
                     if classifier.Perform(gp_Pnt2d(u, v)) != TopAbs_OUT:
                         point = surface.Value(u, v)
-                        return sketch.plane.to_2d((point.X(), point.Y(),
-                                                   point.Z()))
+                        at = sketch.plane.to_2d((point.X(), point.Y(),
+                                                 point.Z()))
+                        if steps == 192:
+                            _keep_thin(thin, at)
+                        return at
+        _keep_thin(thin, centre)
     except Exception:
         pass
     return centre

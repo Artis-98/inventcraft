@@ -26,6 +26,18 @@ import numpy as np
 STEP_LIMIT_FLOOR = 10.0
 
 
+# from how many unknowns on they are taken part by part
+MANY = 200
+
+
+def _damped(JtJ: np.ndarray, Jtr: np.ndarray, lam: float) -> np.ndarray:
+    held = JtJ + lam * np.eye(len(Jtr))
+    try:
+        return np.linalg.solve(held, -Jtr)
+    except np.linalg.LinAlgError:
+        return -np.linalg.pinv(held) @ Jtr
+
+
 class Sparsity:
     """Which unknowns each residual looks at, and the unknowns sorted into
     bunches where no two are looked at by the same one.
@@ -36,6 +48,8 @@ class Sparsity:
 
     def __init__(self, rows: Sequence[Iterable[int]], n: int) -> None:
         self.rows, self.n = len(rows), n
+        self.looks = rows
+        self._parts = None
         looked = [[] for _ in range(n)]
         for row, unknowns in enumerate(rows):
             for i in set(unknowns):
@@ -62,6 +76,36 @@ class Sparsity:
              np.array([row for i in bunch for row in looked[i]]),
              np.array([i for i in bunch for _ in looked[i]]))
             for bunch in members]
+
+
+    def parts(self):
+        """The unknowns and residuals sorted into parts that have nothing to
+        do with each other, as (residuals, unknowns) of each.  An unknown no
+        residual looks at is in none of them."""
+        if self._parts is None:
+            root = list(range(self.n))
+
+            def top(i):
+                while root[i] != i:
+                    root[i] = root[root[i]]
+                    i = root[i]
+                return i
+            used = set()
+            for unknowns in self.looks:
+                unknowns = list(unknowns)
+                used.update(unknowns)
+                for i in unknowns[1:]:
+                    root[top(i)] = top(unknowns[0])
+            found = {}
+            for i in sorted(used):
+                found.setdefault(top(i), ([], []))[1].append(i)
+            for row, unknowns in enumerate(self.looks):
+                unknowns = list(unknowns)
+                if unknowns:
+                    found[top(unknowns[0])][0].append(row)
+            self._parts = [(np.array(r), np.array(c))
+                           for r, c in found.values()]
+        return self._parts
 
 
 def jacobian(fn: Callable[[np.ndarray], np.ndarray], x: np.ndarray,
@@ -105,6 +149,10 @@ def minimise(fn: Callable[[np.ndarray], np.ndarray], x: np.ndarray,
     n = len(x)
     err = float(r @ r)
     spent = 0
+    # a big drawing is mostly pieces that have nothing to do with each
+    # other, and the same step comes out of them one by one
+    apart = sparsity.parts() if sparsity is not None and n > MANY \
+        and sparsity.rows == r.size and sparsity.n == n else None
 
     # LM abandons a solve by letting its damping run away, and hands back a
     # point where every step it can still take is microscopic - short of the
@@ -124,8 +172,13 @@ def minimise(fn: Callable[[np.ndarray], np.ndarray], x: np.ndarray,
                 return x
 
             J = jacobian(fn, x, r, sparsity)
-            JtJ = J.T @ J
-            Jtr = J.T @ r
+            if apart is None:
+                JtJ = J.T @ J
+                Jtr = J.T @ r
+            else:
+                small = [(cols, J[np.ix_(rows, cols)], r[rows])
+                         for rows, cols in apart]
+                small = [(cols, j.T @ j, j.T @ q) for cols, j, q in small]
 
             # Damping is a flat lam*I, which assumes one unit of every
             # unknown counts for about as much as one unit of any other.
@@ -136,10 +189,12 @@ def minimise(fn: Callable[[np.ndarray], np.ndarray], x: np.ndarray,
             # drag settles on, and dragging has to stay predictable.
             stalled = True
             for _try in range(8):
-                try:
-                    step = np.linalg.solve(JtJ + lam * np.eye(n), -Jtr)
-                except np.linalg.LinAlgError:
-                    step = -np.linalg.pinv(JtJ + lam * np.eye(n)) @ Jtr
+                if apart is None:
+                    step = _damped(JtJ, Jtr, lam)
+                else:
+                    step = np.zeros(n)
+                    for cols, a, b in small:
+                        step[cols] = _damped(a, b, lam)
                 norm = float(np.linalg.norm(step))
                 limit = max(STEP_LIMIT_FLOOR,
                             0.5 * float(np.linalg.norm(x)) + STEP_LIMIT_FLOOR)
