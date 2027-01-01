@@ -171,9 +171,33 @@ def rich_text(text: str) -> Tuple[str, float, bool]:
                     height = _number(found.group(1))
             elif what in "fF" and not "".join(out).strip():
                 bold = "|b1" in value
-    words = plain_text("".join(out))
-    return ("\n".join(line.strip() for line in words.split("\n")), height,
-            bold)
+    # line by line: an empty one at the top moves the rest down
+    words = "\n".join(plain_text(line)
+                      for line in "".join(out)[:MAX_TEXT].split("\n"))
+    return (words if words.strip() else ""), height, bold
+
+
+def line_heights(raw: str, height: float) -> List[float]:
+    """How tall each line of an MTEXT is: \\H sets a height or, with an x,
+    changes the one before, to the end of its braces."""
+    out, tall, now, kept = [], 0.0, height, []
+    for code in re.finditer(r"\\H([0-9.]+)(x?);|\\([PNX])|\^J|(\n)"
+                            r"|\\[fFWQTCcApS][^;]*;|\\.|([{}])"
+                            r"|([^\\{}])", raw[:MAX_TEXT * 4]):
+        if code.group(1):
+            size = _number(code.group(1))
+            size = size * now if code.group(2) else size
+            now = size if 0.0 < size < FAR else now
+        elif code.group(3) or code.group(4) or code.group(0) == "^J":
+            out.append(tall or now)
+            tall = 0.0
+        elif code.group(5) == "{":
+            kept.append(now)
+        elif code.group(5):
+            now = kept.pop() if kept else now
+        elif (code.group(6) or "").strip():
+            tall = max(tall, now)
+    return out + [tall or now]
 
 
 def _number(text: str, default: float = 0.0) -> float:
@@ -219,35 +243,43 @@ def mtext_entity(layer: str, at: Point, height: float, raw: str,
                  spacing: float = 1.0) -> Optional[Entity]:
     """An MTEXT as one text a line, each by its own foot."""
     words, own, bold = rich_text(raw)
+    given = line_heights(raw, height)
     height = own or height
     if not words or not 0.0 < height < FAR:
         return None
     attach = attach if 1 <= attach <= 9 else 1
     align = ("left", "centre", "right")[(attach - 1) % 3]
-    lines: List[str] = []
-    for line in words.split("\n"):
-        lines.extend(_wrapped(line, height, wide))
-    while lines and not lines[-1]:
+    said = words.split("\n")
+    sizes = given if len(given) == len(said) else [height] * len(said)
+    lines: List[Tuple[str, float]] = []
+    for line, size in zip(said, sizes):
+        lines.extend((part, size) for part in _wrapped(line, size, wide))
+    while lines and not lines[-1][0]:
         lines.pop()
     if not lines or len(lines) > 400:
         return None
-    step = height * 5.0 / 3.0 * (spacing if 0.25 <= spacing <= 4.0 else 1.0)
-    tall = height + step * (len(lines) - 1)
+    spread = spacing if 0.25 <= spacing <= 4.0 else 1.0
+    # from foot to foot five thirds of the height; between lines of two
+    # heights a third of the upper and four of the lower
+    feet = [lines[0][1]]
+    for (_up, above), (_low, below) in zip(lines, lines[1:]):
+        feet.append(feet[-1] + (above + 4.0 * below) / 3.0 * spread)
+    tall = feet[-1]
     top = {0: 0.0, 1: tall / 2.0, 2: tall}[(attach - 1) // 3]
     a = math.radians(turn)
     texts = []
-    for i, line in enumerate(lines):
+    for (line, size), foot in zip(lines, feet):
         if line:
-            down = height + step * i - top
+            down = foot - top
             texts.append(Text(at[0] + math.sin(a) * down,
-                              at[1] - math.cos(a) * down, height, line,
+                              at[1] - math.cos(a) * down, size, line,
                               align, turn, bold))
     return Entity("text", layer, data={"texts": texts})
 
 
 def _wrapped(line: str, height: float, wide: float) -> List[str]:
     """A line broken where its box is full, by the width letters have."""
-    room = int(wide / (height * 0.85)) if wide > 0 else 0
+    room = int(wide / (height * 0.7)) if wide > 0 else 0
     if room < 4 or len(line) <= room * 1.15:
         return [line]
     out, held = [], ""
