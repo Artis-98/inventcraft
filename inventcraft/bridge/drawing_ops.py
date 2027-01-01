@@ -1164,11 +1164,11 @@ def drawing_section_view(ws: Workspace, doc: str = "", parent: Any = "",
     asked = _scale_value(scale)
     deep = _mm(depth, "depth")
     position = _at(at)
-    horizontal_cut = abs(line[3] - line[1]) < abs(line[2] - line[0])
-    place = place or ("below" if horizontal_cut else "right")
-    if place not in ("right", "left", "above", "below"):
+    if place not in ("", "right", "left", "above", "below"):
         raise BridgeError("BAD_VALUE", "place is right, left, above or "
                           "below")
+    line, place = _section_side(line, place, "from" in cut or "to" in cut,
+                                d.angle == dwg.THIRD_ANGLE)
 
     def mutate():
         letter = d.next_letter()
@@ -1206,6 +1206,30 @@ def drawing_section_view(ws: Workspace, doc: str = "", parent: Any = "",
 
     return _apply(entry, mutate, finish, dry_run, "drawing_section_view",
                   expected_revision)
+
+
+def _section_side(line: List[float], place: str, drawn: bool, third: bool
+                  ) -> Tuple[List[float], str]:
+    """The cut line and the side its section goes to, made to agree.
+
+    A section looks from the left of its line at what lies to the right.
+    First angle puts it on the side it looks towards, third angle on the
+    side it looks from.  A line given by its two ends (``drawn``) keeps its
+    direction and only chooses the side nobody named; a plain vertical or
+    horizontal cut is turned round to suit the side."""
+    dx, dy = line[2] - line[0], line[3] - line[1]
+    flat = abs(dy) < abs(dx)
+    if flat:
+        suits = "above" if (dx > 0) == third else "below"
+    else:
+        suits = "left" if (dy > 0) == third else "right"
+    if drawn:
+        return line, place or suits
+    place = place or ("below" if flat else "right")
+    if place in (("above", "below") if flat else ("left", "right")) \
+            and place != suits:
+        line = [line[2], line[3], line[0], line[1]]
+    return line, place
 
 
 def _mm(value: Any, what: str) -> float:

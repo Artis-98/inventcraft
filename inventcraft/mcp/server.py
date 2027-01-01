@@ -3273,8 +3273,10 @@ def drawing_section_view(parent: str, cut: Dict[str, Any], doc: str = "",
     is measured from the middle of the parent's box, in model mm; 0 cuts
     the part in half) or {"from": [x, y], "to": [x, y]} in the parent's
     own mm. The section stands beside the parent (right for a vertical
-    cut, below for a horizontal one) or on the nearest free place; at
-    overrides. bounded=true cuts only as wide as the line. depth shows
+    cut, below for a horizontal one; place: right, left, above, below) or
+    on the nearest free place; at overrides. It is seen from the side the
+    projection asks for; from and to keep their direction, the section
+    looking from the left of that line to its right. bounded=true cuts only as wide as the line. depth shows
     only so many mm behind the cut, slice=true nothing but the cut. A cut that
     misses the part is VIEW_FAILED."""
     return _call("drawing_section_view", doc=doc or None, parent=parent,
