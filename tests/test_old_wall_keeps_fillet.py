@@ -5,6 +5,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import harness  # noqa: E402,F401  no real settings, no question left open
 from PySide6 import QtWidgets
 from inventcraft.core import features as F, kernel, sketch as K
 from inventcraft.core.document import Document
