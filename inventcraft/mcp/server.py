@@ -3381,7 +3381,9 @@ def drawing_tool(action: str, doc: str = "", view: str = "",
     not exported or counted, or {do new_state|activate_state|rename_state|
     delete_state, name, new_name?, copy_of?}: drawing states, each its own
     set of suppressed sheets; table {rows, headings?, title?, at? sheet
-    mm}; dimension_style {second? in|ft|cm|m, places?, text_height?}: every
+    mm}; size_unit {unit: mm|in} sets the whole drawing's displayed units.
+    model_tree gives size_unit and sheet text. Numeric value stays in mm
+    (value_mm) or degrees (value_deg). dimension_style {second? in|ft|cm|m, places?, text_height?}: every
     size in two units (one alone, a tolerance or a size to be inspected:
     edit_feature on its id); own_symbol {do list|keep|place, name, sketch?,
     at?, scale?, turn?, leader?} the user's own symbols; check_layout (views and notes over each other, read

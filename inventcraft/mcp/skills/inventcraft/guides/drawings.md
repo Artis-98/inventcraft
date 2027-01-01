@@ -50,7 +50,7 @@ steps. Continue there with the individual tools below.
    its size and `thread_depth`. For an assembly: `drawing_parts_list(balloons=true)`.
    `drawing_tool(action=...)` has the rest: auto_dimension, hole_table,
    bend_table, weld_symbols, symbol, revision, table, own_symbol, sheet,
-   dimension_style, break, crop, auxiliary, check_layout, gdt_check.
+   size_unit, dimension_style, break, crop, auxiliary, check_layout, gdt_check.
    `drawing_image(file=<absolute .png/.jpg>, at=[x, y], width=mm)` puts a logo on.
 7. **drawing_render()** and look at it; model_tree() has every view's
    position and size as numbers, and warns of overlaps and overflow.
@@ -79,10 +79,11 @@ changes the title block's fields. A `dry_run` shows what would happen.
 
 ## Know
 
-- Dimensions are anchored to model vertices and circles. If what one
-  measured goes, it is marked `sick` in model_tree() and drawn red; it is
-  not deleted.
+- Dimensions anchored to missing vertices or circles stay on the drawing
+  in red and appear as `sick` in model_tree().
 - A drawing shows the part as saved, in the state it was saved in
   (ic://guide/model-states): save the part in the state you want drawn.
+- `drawing_tool(action="size_unit", args={"unit":"in"})` or "mm" switches sheet text.
+  `model_tree()` gives `size_unit`, `value_mm` and `value_deg`. Check typed notes.
 - Millimetres with inches, tolerances and sizes to be inspected:
   `dimension_style` for all, edit_feature() for one. `table`, `own_symbol`.
