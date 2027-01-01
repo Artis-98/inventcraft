@@ -106,14 +106,16 @@ def key_for_part(path: str) -> str:
     A part that imports geometry builds to whatever that file holds, so
     the file is part of the answer and goes into the key. Change either
     and the key changes. A part whose imported file is missing gets no
-    key at all, because it has no build worth keeping.
+    key at all, because it has no build worth keeping; nor does one that
+    cannot be asked just now what it reads, as its body would be kept
+    without that and come back when that has changed.
     """
     from . import fileformat
 
     digest = hashlib.sha256()
     digest.update(key_for(path).encode("ascii"))
     from . import paramlink
-    for place in imported_files(path) + paramlink.chain(path):
+    for place in imported_files(path) + paramlink.chain(path, sure=True):
         digest.update(b"\nimport ")
         digest.update(key_for(place).encode("ascii"))
     return digest.hexdigest()

@@ -50,9 +50,10 @@ def files(doc) -> List[str]:
 
 # ------------------------------------------------------------- the file
 
-def links_in(path: str) -> List[str]:
+def links_in(path: str, sure: bool = False) -> List[str]:
     """The files a file on disk takes parameters from, whole paths; read
-    once and kept until it changes."""
+    once and kept until it changes.  One that cannot be read has none, or
+    with ``sure`` raises what stood in the way."""
     if not path.lower().endswith((".icpart", ".icasm")):
         return []
     key = _key(path)
@@ -68,23 +69,26 @@ def links_in(path: str) -> List[str]:
                if isinstance(r, dict)
                and r.get("kind") in ("parameters", "mirror", "derive")]
     except Exception:                                   # noqa: BLE001
+        if sure:
+            raise
         return []
     _LINKS[key] = (at, out)
     return out
 
 
-def chain(path: str) -> List[str]:
-    """Every file whose numbers a file reads, all the way back."""
+def chain(path: str, sure: bool = False) -> List[str]:
+    """Every file whose numbers a file reads, all the way back; ``sure``
+    as for links_in."""
     out: List[str] = []
     seen = {_key(path)}
-    todo = list(links_in(path))
+    todo = list(links_in(path, sure))
     while todo:
         here = todo.pop(0)
         if _key(here) in seen:
             continue
         seen.add(_key(here))
         out.append(here)
-        todo += links_in(here)
+        todo += links_in(here, sure)
     return out
 
 
