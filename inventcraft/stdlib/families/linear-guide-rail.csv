@@ -1,0 +1,18 @@
+# id: linear-guide-rail
+# name: Linear Guide Rail
+# standard: Profiled, 15 to 30
+# category: Motion/Linear Guides
+# source: width, hole spacing and holes: MitCad, https://github.com/mitcad/Mitcad commit 7016b9d9cbb2, tools/libraries/profiles/linear-rails.json, MIT, for 15 to 25, and nos-modelar, https://github.com/warbookbr/nos-modelar commit addf2b754f09, procedural/familias/guia-linear/tabela.js, MIT, for 15 to 30; the two have them alike
+# one source: size 30 rests on nos-modelar alone
+# typical: the height, which differs from maker to maker: set it to yours; the ball grooves, the distance of the last hole from the end and the range of lengths are our own
+# keywords: profile rail guideway linear motion ball guide square rail
+# licence: MIT, MIT MitCad.txt, MIT nos-modelar.txt
+# choose: guide
+# labels: guide = Size, width = Rail width, length = Length, height = Typical height, pitch = Hole spacing, hole = Hole diameter
+# free: length 100 3000
+# free: height height_least height_most 0.5
+size,guide,width,pitch,hole,head,head_depth,height_least,height_most
+15,15,15,60,4.5,7.5,5.3,15,16
+20,20,20,60,6,9.5,8.5,17.5,20
+25,25,23,60,7,11,9,22,24
+30,30,28,80,9,14,12,26,28

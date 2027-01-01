@@ -1,0 +1,21 @@
+# id: bearing-unit-oval-iso-3228
+# name: Oval Flange Bearing Unit
+# standard: ISO 3228
+# category: Motion/Bearing Units
+# source: ISO 3228:1993 table 3 in its free sample, https://cdn.standards.iteh.ai/samples/8437/84d8782ad61f4e0f948e9d35e099f2bf/ISO-3228-1993.pdf; the bolt distances the same within half a millimetre in https://github.com/liwuzhan/cad-parts commit e65285e5a7c6347cb94e4a674b84abc637f2d3ab, MIT; the bearing: ISO 9628:1992 table 2, https://cdn.standards.iteh.ai/samples/17442/479020a83be040349e54a2377ae1694c/ISO-9628-1992.pdf
+# typical: the length and widths of the housing are the largest the standard allows, a maker's may be smaller, and the holes the smallest; how round the housing is about the bearing and the inner ring's thickness are our own; grease nipple and set screws are not drawn
+# left out: shafts below 20: the sources differ in which bearing they take; above 60: no open source has the bearing
+# keywords: housed insert bearing mounted ball bearing cast housing ISO 9628 JIS B 1557 JIS B 1559 GB/T 7810 UCFL oval flange two bolt rhombic flanged
+# licence: facts of public standards, CC0-1.0
+# choose: d
+# labels: d = Shaft diameter, H = Length, L = Width, J = Hole spacing, N = Hole diameter, A = Height
+size,d,Da,S,S1,C,H,L,A,J,A1,A2,N
+UCFL204,20,47,12.7,18.3,17,113,62,34,90,15,19,10.5
+UCFL205,25,52,14.3,19.8,17,125,70,35,99,15,19,11.5
+UCFL206,30,62,15.9,22.2,19,142,83,38,116.5,16,20,11.5
+UCFL207,35,72,17.5,25.4,20,156,96,38,130,17,21,13
+UCFL208,40,80,19,30.2,21,172,105,43,143.5,17,24,13
+UCFL209,45,85,19,30.2,22,180,112,45,148.5,18,24,13
+UCFL210,50,90,19,32.6,24,190,117,48,157,20,28,17
+UCFL211,55,100,22.2,33.4,25,222,134,51,184,21,31,17
+UCFL212,60,110,25.4,39.7,27,238,142,60,202,21,34,17

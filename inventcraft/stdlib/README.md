@@ -104,9 +104,10 @@ cylinders is the largest the standards allow; a maker's may be smaller.
   commit `7016b9d`, MIT. The cylinders ISO 15552, ISO 21287 and ISO 6432,
   the rod clevis ISO 8140 and the rod eye ISO 8139,
   each compared with the table in the standard's public preview; the
-  cylinder foot, flange and rear clevis. The foot and the rear clevis are in
-  no public standard: MitCad compared makers' tables for them, so check them
-  against the ones you buy.
+  cylinder foot, flange and rear clevis. The mounting sizes of the foot and
+  the rear clevis are those of ISO 6431, below; the foot's plate thickness
+  and outline are MitCad's typical ones, so check them against the ones you
+  buy.
 * **cadbuildr fabrication**, <https://github.com/cadbuildr/fabrication>,
   commit `f1886c9`, MIT. The DIN rail 15 high and the 5.2 mm slots.
 * **build123d**, <https://github.com/build123d/build123d>, commit `a57e0e9`,
@@ -119,6 +120,20 @@ cylinders is the largest the standards allow; a maker's may be smaller.
   <https://www.fasten.it/en/norms/norm/din_705> have alike; 2.5, 10 and
   36, where they differ, are left out. Plain dimensions, given away as
   CC0-1.0.
+* **Pneumatics, pipe fittings and handles**: facts of public standards, each
+  found alike in two public places, which the table's header links. The
+  Indian Standards are at <https://law.resource.org/pub/in/bis/>.
+  * Cylinder mountings: ISO 6431:1983 with IS 10143:1995, ISO 6432:1985 with
+    IS 12723:1988.
+  * Valve mounting surfaces ISO 5599-1 and ISO 15407-1. The surface is the
+    standard's; the valve's body and the sub-base's sides are typical.
+  * Threaded fittings ISO 49 with IS 1879:2010 and EN 10242: centre to end
+    is the standard's; wall and band are typical.
+  * Screw plugs DIN 908 with IS 12096:1987; coupling plugs ISO 6150 with
+    IS 15097:2002.
+  * Knobs and grips DIN 319, DIN 6335 (IS 2804:1998), DIN 6336
+    (IS 2909:1998); knurled nuts DIN 466 and 467 (IS 3460:1991) and screws
+    DIN 464 and 653 (IS 3726:2003).
 
 The files under LGPL-2.1-or-later stay under it, changed or not: anyone
 may use, copy and change them, and a changed copy handed on is under the
@@ -147,12 +162,39 @@ fixes and `one source` what could not be checked in a second place.
   ISO 2904:1977, printed as IS 7008 parts 2 and 3
   (<https://law.resource.org/pub/in/bis/S01/>), checked against bd_warehouse,
   commit `27da3e2`.
+* **Profiled linear guides** (`linear-guide-rail`, `linear-guide-carriage`):
+  rails 15 to 25 and flanged carriages from **MitCad**, commit `7016b9d`, MIT;
+  the same rails, rail 30 and the narrow blocks from **nos-modelar** by Tiago
+  Marconde Chadeck, <https://github.com/warbookbr/nos-modelar>, commit
+  `addf2b7`, MIT (`LICENSES/MIT nos-modelar.txt`). Rail height, carriage
+  length, gap and flange thickness are typical ones of our own. Sizes 35 and
+  45 and the high blocks are left out: no open source has them.
+* **Ball screws** (`ball-screw-iso-3408`): the nominal diameters and leads
+  that ISO 3408-2:1991, printed as IS 14872-2:2000
+  (<https://law.resource.org/pub/in/bis/S01/is.14872.2.2000.pdf>), and the
+  public preview of ISO 3408-2:2021 both have. A plain bar; nuts are left
+  out, their sizes being in one public place only.
 * **Large linear ball bearings** (`linear-ball-bearing`): **BOSL2** by Revar
   Desmera and its contributors, <https://github.com/BelfrySCAD/BOSL2>, commit
   `e3d3317`, BSD-2-Clause (`LICENSES/BSD-2-Clause BOSL2.txt`), its only source.
 * **Parallel keys** (`parallel-key-iso-773`): IS 2048:1983
   (<https://law.resource.org/pub/in/bis/S01/is.2048.1983.pdf>), the same as
   BS 4235-1 at <https://roymech.org/Useful_Tables/Keyways/keyways.html>.
+* **Bearing units** (`bearing-unit-pillow-iso-3228`, `-square-`, `-oval-`):
+  the housings from the free samples of ISO 3228:2013 and ISO 3228:1993, the
+  bearings from that of ISO 9628:1992, checked against cad-parts, commit
+  `e65285e`. Lengths and widths are the largest the standard allows.
+* **Timing pulleys** (`timing-pulley-straight`, `timing-pulley-round`): XL and
+  L from ISO 5294:1989, printed as IS 11507:2009
+  (<https://law.resource.org/pub/in/bis/S01/is.11507.2009.pdf>); T5, T10, 5M
+  and 8M from **solidcraft-gear-kit** by the Gear Kit contributors,
+  <https://github.com/rob089/solidcraft-gear-kit>, commit `5dd62f1`, MIT
+  (`LICENSES/MIT solidcraft-gear-kit.txt`), which has them from DIN 7721-2
+  and ISO 13050.
+* **V-belt pulleys** (`v-belt-pulley-iso-4183`): IS 3142:1993
+  (<https://law.resource.org/pub/in/bis/S01/is.3142.1993.pdf>), checked
+  against mechanical-handbook-ai,
+  <https://github.com/lorip01505/mechanical-handbook-ai>, commit `79439ba`.
 
 ## Rebuilding it
 

@@ -1,7 +1,8 @@
-"""The foot, the flange and the rear clevis of ISO 15552, every bore, and
-that each goes on the cylinder of the same bore."""
+"""The foot, the flange, the rear clevis, the rear eye and the centre
+trunnion of ISO 15552, every bore, and that each goes on the cylinder of
+the same bore."""
 from family_checks_second import (bores, box, check, done, faces, family,
-                                  make, near, square_of)
+                                  make, near, shafts, square_of)
 
 # bore: TG, screw's clearance, E, pilot of the cylinder
 COVER = {"32": (32.5, 6.6, 45, 30), "40": (38, 6.6, 54, 35),
@@ -24,6 +25,20 @@ CLEVIS = {"32": (10, 10, 26, 22, 45), "40": (10, 12, 28, 25, 52),
           "50": (12, 12, 32, 27, 60), "63": (12, 16, 40, 32, 70),
           "80": (16, 16, 50, 36, 90), "100": (16, 20, 60, 41, 110),
           "125": (20, 25, 70, 50, 130)}
+
+# ISO 6431: UB, CB, CD, MR, L, XD of MP2 and, EW for CB, of MP4
+REAR = {"32": (45, 26, 10, 11, 12, 142), "40": (52, 28, 12, 13, 15, 160),
+        "50": (60, 32, 12, 13, 15, 170), "63": (70, 40, 16, 17, 20, 190),
+        "80": (90, 50, 16, 17, 20, 210), "100": (110, 60, 20, 21, 25, 230),
+        "125": (130, 70, 25, 26, 30, 275)}
+# and of MT4: UW, TD, TL, TM, XV
+PINS = {"32": (65, 12, 12, 50, 73), "40": (75, 16, 16, 63, 82.5),
+        "50": (95, 16, 16, 75, 90), "63": (105, 20, 20, 90, 97.5),
+        "80": (130, 20, 20, 110, 110), "100": (145, 25, 25, 132, 120),
+        "125": (175, 25, 25, 160, 145)}
+# SA of MS1
+ANGLE = {"32": 142, "40": 161, "50": 170, "63": 185, "80": 210, "100": 220,
+         "125": 250}
 
 cylinder = family("iso-15552-cylinder")
 
@@ -85,4 +100,53 @@ for size, (t, cd, cb, fl, ub) in CLEVIS.items():
         sorted((f[3], f[4]) for f in pin),
         [(-ub / 2, -cb / 2), (cb / 2, ub / 2)], 1e-3)
         and all(near(f[1], (0, 0, -fl), 1e-3) for f in pin), pin)
+    there = cylinder.row(size)
+    ub2, cb2, cd2, _mr, least, xd = REAR[size]
+    check(said + "as ISO 6431 has it", (ub, cb, cd) == (ub2, cb2, cd2)
+          and fl - t >= least
+          and near(there["rod_out"] + there["length"] + fl, xd))
+    check("foot %s: as ISO 6431 has it" % size, near(
+        there["length"] + 2 * FOOT[size][3], ANGLE[size]))
+
+eye = family("iso-15552-rear-eye")
+check("eyes for all the bores", eye.sizes() == list(REAR))
+for size, (_ub, ew, cd, mr, least, xd) in REAR.items():
+    shape, said = make(eye, size).shape, "rear eye %s: " % size
+    there, e = cylinder.row(size), COVER[size][2]
+    fl = xd - there["rod_out"] - there["length"]
+    check(said + "outer sizes", near(box(shape), (
+        -e / 2, -e / 2, -(fl + mr), e / 2, e / 2, 0), 1e-3), box(shape))
+    row = eye.row(size)
+    screws = [h for h in bores(shape, row["screw_hole"])
+              if near(abs(h[2][2]), 1.0)]
+    check(said + "four screws into the cover", near(
+        square_of(screws) or 0, COVER[size][0], 1e-3), screws)
+    room = [h for h in bores(shape) if near(abs(h[2][2]), 1.0)
+            and near(h[1], (0, 0, 0))]
+    check(said + "goes over the cylinder's pilot", len(room) == 1
+          and room[0][0] > there["pilot"]
+          and -room[0][3] > there["pilot_rear"], room)
+    check(said + "room between the plate and the pin",
+          fl - row["thickness"] >= least)
+    pin = [f for f in faces(shape, cd) if near(abs(f[2][0]), 1.0)]
+    check(said + "the pin through the eye", len(pin) == 1 and near(
+        (pin[0][3], pin[0][4]), (-ew / 2, ew / 2), 1e-3)
+        and near(pin[0][1], (0, 0, -fl), 1e-3), pin)
+
+trunnion = family("iso-15552-trunnion")
+check("trunnions for all the bores", trunnion.sizes() == list(PINS))
+for size, (uw, td, tl, tm, xv) in PINS.items():
+    shape, said = make(trunnion, size).shape, "trunnion %s: " % size
+    row, there = trunnion.row(size), cylinder.row(size)
+    check(said + "outer sizes", near(box(shape), (
+        -tm / 2 - tl, -uw / 2, -row["length"] / 2, tm / 2 + tl, uw / 2,
+        row["length"] / 2), 1e-3), box(shape))
+    pins = [f for f in shafts(shape, td) if near(abs(f[2][0]), 1.0)]
+    check(said + "two pins on one axis", len(pins) == 1 and near(
+        pins[0][1], (0, 0, 0), 1e-3) and near(
+        (pins[0][3], pins[0][4]), (-tm / 2 - tl, tm / 2 + tl), 1e-3), pins)
+    check(said + "goes round the cylinder's tube", 0 <= row["opening"]
+          - 0.94 * there["square"] < 0.2, row["opening"])
+    check(said + "its place without a stroke", near(row["mid_stroke_0"], xv)
+          and near(there["rod_out"] + there["length"] / 2, xv), xv)
 done()

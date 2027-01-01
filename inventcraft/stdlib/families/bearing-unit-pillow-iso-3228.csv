@@ -1,0 +1,21 @@
+# id: bearing-unit-pillow-iso-3228
+# name: Pillow Block Bearing Unit
+# standard: ISO 3228
+# category: Motion/Bearing Units
+# source: ISO 3228 table 1, the same in the free samples of 2013, https://cdn.standards.iteh.ai/samples/53719/c2837cd5df80466cadd129a4b265e556/ISO-3228-2013.pdf and 1993, https://cdn.standards.iteh.ai/samples/8437/84d8782ad61f4e0f948e9d35e099f2bf/ISO-3228-1993.pdf; shaft, height and bolt distance the same within the slots' length in https://github.com/liwuzhan/cad-parts commit e65285e5a7c6347cb94e4a674b84abc637f2d3ab, MIT; the bearing: ISO 9628:1992 table 2, https://cdn.standards.iteh.ai/samples/17442/479020a83be040349e54a2377ae1694c/ISO-9628-1992.pdf
+# typical: the length and widths of the housing are the largest the standard allows, a maker's may be smaller, and the holes the smallest; how round the housing is about the bearing, how wide it is there and the inner ring's thickness are our own; grease nipple and set screws are not drawn
+# left out: shafts below 20: the sources differ in which bearing they take; above 60: no open source has the bearing
+# keywords: housed insert bearing mounted ball bearing cast housing ISO 9628 JIS B 1557 JIS B 1559 GB/T 7810 UCP pillow block plummer block foot
+# licence: facts of public standards, CC0-1.0
+# choose: d
+# labels: d = Shaft diameter, H = Axis height, L = Length, A = Width, J = Hole spacing
+size,d,Da,S,S1,C,L,A,J,H,H1,N,N1
+UCP204,20,47,12.7,18.3,17,134,39,96,33.3,17,10.5,16
+UCP205,25,52,14.3,19.8,17,142,39,105,36.5,17,10.5,16
+UCP206,30,62,15.9,22.2,19,167,48,121,42.9,20,13,19
+UCP207,35,72,17.5,25.4,20,172,48,126,47.6,20,13,19
+UCP208,40,80,19,30.2,21,186,55,136,49.2,20,13,19
+UCP209,45,85,19,30.2,22,192,55,146,54,22,13,19
+UCP210,50,90,19,32.6,24,208,61,159,57.2,23,17,20.5
+UCP211,55,100,22.2,33.4,25,233,61,172,63.5,25,17,20.5
+UCP212,60,110,25.4,39.7,27,243,71,186,69.9,27,17,22
