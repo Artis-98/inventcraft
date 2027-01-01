@@ -1,17 +1,21 @@
 """Netgen's built files once more, for processors without AVX2 (GitHub #179).
 
+    python tools/netgen_plain.py build <folder>
     python tools/netgen_plain.py take <wheel or site-packages> <folder>
     python tools/netgen_plain.py check <folder>
     python tools/netgen_plain.py compare <folder>
     python tools/netgen_plain.py old <folder>
 
-``take`` puts the built files of a Netgen wheel into a folder as
+``build`` makes them from Netgen's own source, the version InventCraft uses,
+with its setting NETGEN_ARCH left out.  It needs git, Python 3.14 and a C++
+compiler (Windows: Visual Studio's Build Tools 2022), and keeps all it
+fetches in a temporary folder.  ``take`` puts the built files of a Netgen wheel into a folder as
 inventcraft/simulation/mesher.py looks for them.  ``check`` reads every
 instruction in them and says which need more than such a processor has.
 ``compare`` meshes some shapes with it and with the installed Netgen, and
 ``old`` does on a processor of 2008, played by QEMU, where the installed one
-has to fail.  The wheel is made by .github/workflows/netgen_plain.yml from Netgen's own source,
-the version InventCraft uses, with its setting NETGEN_ARCH left out.
+has to fail.  .github/workflows/netgen_plain.yml
+does all of it on GitHub.
 """
 import json
 import os
@@ -30,6 +34,47 @@ def _built(path):
     return (name.endswith((".dll", ".pyd")) or ".so" in name) \
         and not any(n in name for n in NOT) \
         and not name.startswith(("TK", "libTK", "msvcp"))
+
+
+SOURCE = "https://github.com/NGSolve/netgen.git"
+VERSION = "v6.2.2608"           # the one the builds of InventCraft install
+COMMIT = "96e5682f6ea43ba77ba3bb2ae4bb4bd1791f506e"
+NEEDED = ["build", "scikit-build-core>=0.10", "pybind11-stubgen>=2.5",
+          "netgen-occt==7.8.1", "netgen-occt-devel==7.8.1", "ninja",
+          "cmake", "numpy"]
+
+
+def build(folder):
+    """From the source to the folder, in an environment of its own."""
+    if sys.version_info[:2] != (3, 14):
+        raise SystemExit("InventCraft runs on Python 3.14: build with that")
+    work = tempfile.mkdtemp(prefix="ngp_")
+    print("in %s" % work, flush=True)
+    source, home = os.path.join(work, "ng"), os.path.join(work, "env")
+
+    def run(*command, **more):
+        print("> " + " ".join(command), flush=True)
+        subprocess.run(command, check=True, **more)
+
+    run("git", "init", "-q", source)
+    run("git", "fetch", "-q", "--depth", "1", SOURCE, COMMIT, cwd=source)
+    run("git", "checkout", "-q", COMMIT, cwd=source)
+    run("git", "tag", VERSION, cwd=source)      # its version is read there
+    run("git", "submodule", "update", "--init", "--depth", "1",
+        "--recursive", cwd=source)
+    run(sys.executable, "-m", "venv", home)
+    scripts = os.path.join(home, "Scripts" if os.name == "nt" else "bin")
+    python = os.path.join(scripts, "python")
+    run(python, "-m", "pip", "install", "-q", *NEEDED)
+    env = dict(os.environ, VIRTUAL_ENV=home,
+               PATH=scripts + os.pathsep + os.environ.get("PATH", ""),
+               CMAKE_ARGS="-DCMAKE_PREFIX_PATH=" + home.replace("\\", "/"))
+    env.pop("NETGEN_ARCH", None)
+    run(python, "-m", "build", "--wheel", "--no-isolation", "--outdir",
+        os.path.join(work, "wheel"), "-Ccmake.define.USE_GUI=OFF",
+        "-Ccmake.define.USE_CCACHE=OFF", source, env=env)
+    wheel, = os.listdir(os.path.join(work, "wheel"))
+    return take(os.path.join(work, "wheel", wheel), folder)
 
 
 def take(source, folder):
@@ -151,6 +196,10 @@ def compare(folder, old=False):
 def main(argv):
     if len(argv) == 2 and argv[0] in ("compare", "old"):
         return compare(argv[1], argv[0] == "old")
+    if len(argv) == 2 and argv[0] == "build":
+        for path in build(argv[1]):
+            print(path)
+        return 0
     if len(argv) == 3 and argv[0] == "take":
         for path in take(argv[1], argv[2]):
             print(path)

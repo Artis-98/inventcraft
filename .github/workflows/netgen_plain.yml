@@ -19,10 +19,6 @@ on:
 permissions:
   contents: read
 
-env:
-  # v6.2.2608, the version the builds of InventCraft install
-  NETGEN: 96e5682f6ea43ba77ba3bb2ae4bb4bd1791f506e
-
 jobs:
   build:
     strategy:
@@ -40,31 +36,8 @@ jobs:
         with:
           python-version: "3.14"
 
-      - name: Netgen's source
-        run: |
-          git init -q ng && cd ng
-          git fetch -q --depth 1 https://github.com/NGSolve/netgen.git "$NETGEN"
-          git checkout -q FETCH_HEAD
-          git tag v6.2.2608
-          git submodule update --init --depth 1 --recursive
-
-      - name: What it is built with
-        run: |
-          python -m pip install --upgrade pip
-          pip install build "scikit-build-core>=0.10" "pybind11-stubgen>=2.5" \
-            netgen-occt==7.8.1 netgen-occt-devel==7.8.1 ninja cmake numpy
-
-      - name: Build it, without AVX2 and without its window
-        run: |
-          cd ng
-          unset NETGEN_ARCH
-          prefix=$(python -c "import sys; print(sys.prefix.replace(chr(92), '/'))")
-          export CMAKE_ARGS="-DCMAKE_PREFIX_PATH=$prefix -DPython3_ROOT_DIR=$prefix"
-          python -m build --wheel --no-isolation --outdir ../wheel \
-            -Ccmake.define.USE_GUI=OFF -Ccmake.define.USE_CCACHE=OFF .
-
-      - name: Its built files
-        run: python tools/netgen_plain.py take wheel/*.whl netgen_plain
+      - name: Build it from Netgen's source
+        run: python tools/netgen_plain.py build netgen_plain
 
       - uses: actions/upload-artifact@v4
         with:
