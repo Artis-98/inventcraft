@@ -214,6 +214,10 @@ def _definition(feature: Feature, scope: Dict[str, float],
             extra = (stat.st_size, stat.st_mtime_ns)
         except OSError:
             extra = "missing"
+        if feature.mirror_of:
+            # its body comes from the part it mirrors: without that here,
+            # a finished shape kept from before came back as if it were new
+            extra = (extra, feature.original_stamp(base_dir))
     if feature.type_name == "derive" and feature.source and not feature.held:
         from .parts import stamp_of
         try:
@@ -1573,6 +1577,11 @@ class Document:
         time. A feature never built here yet is guessed small.
         """
         return self._walk()[1]
+
+    def as_built(self) -> bool:
+        """Whether what is held is what the tree, and the files it reads,
+        would build to now."""
+        return self._walk()[0] in (self._chain, self._applied_chain)
 
     def _walk(self) -> Tuple[Optional[str], float]:
         """The fingerprint of the whole tree as it stands, and the estimate."""

@@ -282,7 +282,10 @@ def refresh(doc, seen: Iterable[str] = ()) -> List[str]:
 
 
 def stale(doc) -> bool:
-    """Whether a linked file says something else than is held here."""
+    """Whether a linked file says something else than is held here, or
+    the part it is the mirror image of was written since."""
+    if mirrored(doc) and not doc.as_built():
+        return True
     for p in linked(doc):
         try:
             got = values(resolved(doc, p.link_file)).get(p.link_name)

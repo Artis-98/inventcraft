@@ -4561,12 +4561,25 @@ class ImportFeature(Feature):
     # is taken from there and follows it, and the file above is the one it
     # had when it was mirrored, for when the part is not there
     mirror_of: str = ""
+    # that part as it was when its body was last taken (parts.stamp_of)
+    _followed_at: Any = None
     _cache: Optional[TopoDS_Shape] = None
     _scaled: Optional[Tuple[float, TopoDS_Shape]] = None
 
     def build(self, ctx: BuildContext) -> None:
         from . import fileio
 
+        if self.mirror_of:
+            at = self.original_stamp(ctx.base_dir)
+            if at is None:
+                ctx.log.append("%s: %s is not there, so an older "
+                               "body of it is used" % (
+                                   self.name, self.mirror_of.replace(
+                                       "\\", "/").rsplit("/", 1)[-1]))
+            elif at != self._followed_at:
+                # a body in hand was made from an earlier one
+                self._cache = self._scaled = None
+                self._followed_at = None
         if self._cache is None:
             if not self.path:
                 raise FeatureError("%s: no file path" % self.name)
@@ -4628,14 +4641,28 @@ class ImportFeature(Feature):
         if not os.path.isfile(part):
             return None
         from .parts import PartLibrary
+        at = self.original_stamp(base_dir)
         body = PartLibrary().shape(part)
         if body is None:
-            return None
+            raise FeatureError("%s has no body to mirror"
+                               % os.path.basename(part))
         from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
         from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf
         turn = gp_Trsf()
         turn.SetMirror(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(1, 0, 0)))
-        return BRepBuilderAPI_Transform(body, turn, True).Shape()
+        image = BRepBuilderAPI_Transform(body, turn, True).Shape()
+        self._followed_at = at
+        return image
+
+    def original_stamp(self, base_dir: str = "") -> Any:
+        """What the part it mirrors goes by as it is now; None when it is
+        not there."""
+        from .fileformat import find_moved
+        from .parts import stamp_of
+        try:
+            return stamp_of(find_moved(self.mirror_of, base_dir))
+        except OSError:
+            return None
 
     def resolved(self, base_dir: str = "") -> str:
         """The file, found beside the part when its path is relative.
