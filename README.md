@@ -393,8 +393,8 @@ Made by [IITEG](https://iiteg.com) &nbsp;·&nbsp; MIT licensed &nbsp;·&nbsp; [C
   stays. An accidental constraint should not cost you the line it landed on
 - Degrees-of-freedom readout, conflict detection, auto horizontal/vertical
   constraints while drawing
-- Snapping to endpoints, midpoints, centres, on-curve points, the origin and
-  the grid — hold **Alt** to suspend snapping, **Ctrl** to ignore the grid.
+- Snapping to endpoints, midpoints, centres, the top, bottom, left and right
+  of a circle or arc, on-curve points, the origin and the grid — hold **Alt** to suspend snapping, **Ctrl** to ignore the grid.
   The grid itself is not drawn unless you turn **Show Grid** on
 - Drag geometry and the solver keeps every constraint satisfied
 - **Box selection**, the way every CAD package does it: drag left to right for

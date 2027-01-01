@@ -1309,7 +1309,11 @@ class SketchEditor(QtCore.QObject):
                 x, y = _position
                 if _auto_hv() and min(abs(x-centre.x), abs(y-centre.y)) < 1e-9:
                     axis = "horizontal" if abs(y-centre.y) < 1e-9 else "vertical"
-                    s.add_constraint(axis, points=[point_id, centre.id])
+                    cid = s.add_constraint(axis,
+                                           points=[point_id, centre.id])
+                    # a plumb line drawn to the centre has said so already
+                    if s.says_nothing_new(cid):
+                        s.remove_constraint(cid)
         elif kind == "entity" and oid in s.entities:
             ent = s.entities[oid]
             if point_id in ent.points:
@@ -3311,8 +3315,13 @@ class SketchEditor(QtCore.QObject):
         eid = self.sketch.add_line(start, point)
         if _auto_hv():
             self.sketch.auto_constrain_new([eid], AXIS_SNAP_DEG)
-        self._attach(self._endpoint_of(eid, start), self._start_target)
-        self._attach(self._endpoint_of(eid, point), end_target)
+        ends = [(self._endpoint_of(eid, start), self._start_target),
+                (self._endpoint_of(eid, point), end_target)]
+        # the top of a circle last: what the other end is tied to may
+        # already hold it plumb with the centre
+        ends.sort(key=lambda end: bool(end[1]) and end[1][0] == "quadrant")
+        for pid, target in ends:
+            self._attach(pid, target)
         self._pending = [point]
         self._start_target = end_target
         self._touch()
