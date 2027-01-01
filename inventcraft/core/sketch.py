@@ -1996,6 +1996,12 @@ class Sketch:
                 a1 -= 2 * math.pi
         return a0, a1
 
+    def arc_contains_angle(self, eid: int, angle: float) -> bool:
+        """Whether the ray at angle meets the finite arc, in either direction."""
+        start, end = self.arc_angles(eid)
+        turn = angle - start if end >= start else start - angle
+        return turn % math.tau <= abs(end - start) + 1e-12
+
     def bounds(self) -> Tuple[float, float, float, float]:
         if not self.points:
             return (-10.0, -10.0, 10.0, 10.0)
