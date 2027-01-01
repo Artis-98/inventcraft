@@ -363,7 +363,7 @@ def view_for_up(up: str):
 def documents_folder(home: Optional[str] = None) -> str:
     """Where a fresh install puts its first project."""
     base = home or os.path.join(os.path.expanduser("~"), "Documents")
-    return os.path.join(base, DEFAULT_FOLDER)
+    return os.path.normpath(os.path.join(base, DEFAULT_FOLDER))
 
 
 def default_folders(home: Optional[str] = None) -> List[str]:
