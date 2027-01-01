@@ -159,6 +159,8 @@ def _mesh_of(shape, job: Dict[str, Any]):
 
 def make_mesh(folder: str, job: Dict[str, Any]) -> Dict[str, np.ndarray]:
     _libraries()
+    from . import mesher
+    mesher.prepare()
     from netgen.occ import OCCGeometry
 
     shape = OCCGeometry(os.path.join(folder, "shape.brep"))

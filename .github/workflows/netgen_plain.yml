@@ -1,0 +1,99 @@
+# Netgen without AVX2, for InventCraft on older processors (GitHub #179).
+#
+# The ready-made netgen-mesher wheel is built for processors with AVX2.
+# Netgen's own build has that as a setting, NETGEN_ARCH, which is left out
+# here; the source, the version and the OpenCASCADE are the same.  What comes
+# out are its few built files (tools/netgen_plain.py), which the builds of
+# InventCraft pack beside the others: INVENTCRAFT_NETGEN_PLAIN names their
+# folder.
+#
+# Run by hand, or by a push to the branch netgen-plain.  It publishes nothing.
+
+name: Netgen without AVX2
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [netgen-plain]
+
+permissions:
+  contents: read
+
+env:
+  # v6.2.2608, the version the builds of InventCraft install
+  NETGEN: 96e5682f6ea43ba77ba3bb2ae4bb4bd1791f506e
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Netgen's source
+        run: |
+          git init -q ng && cd ng
+          git fetch -q --depth 1 https://github.com/NGSolve/netgen.git "$NETGEN"
+          git checkout -q FETCH_HEAD
+          git tag v6.2.2608
+          git submodule update --init --depth 1 --recursive
+
+      - name: What it is built with
+        run: |
+          python -m pip install --upgrade pip
+          pip install build "scikit-build-core>=0.10" "pybind11-stubgen>=2.5" \
+            netgen-occt==7.8.1 netgen-occt-devel==7.8.1 ninja cmake numpy
+
+      - name: Build it, without AVX2 and without its window
+        run: |
+          cd ng
+          unset NETGEN_ARCH
+          prefix=$(python -c "import sys; print(sys.prefix.replace(chr(92), '/'))")
+          export CMAKE_ARGS="-DCMAKE_PREFIX_PATH=$prefix -DPython3_ROOT_DIR=$prefix"
+          python -m build --wheel --no-isolation --outdir ../wheel \
+            -Ccmake.define.USE_GUI=OFF -Ccmake.define.USE_CCACHE=OFF .
+
+      - name: Its built files
+        run: python tools/netgen_plain.py take wheel/*.whl netgen_plain
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: netgen_plain-${{ runner.os }}
+          path: netgen_plain
+          if-no-files-found: error
+
+      # the mesher itself, with the second build and with the ready-made one
+      - name: InventCraft meshes with it
+        run: |
+          pip install netgen-mesher==6.2.2608 scipy==1.18.1 pyamg==5.4.1
+          python tools/netgen_plain.py compare netgen_plain
+
+      # Linux only: a processor of 2008, played by QEMU.  The ready-made
+      # build has to fail on it, or the proof proves nothing.
+      - name: On a processor without AVX2
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-user
+          python tools/netgen_plain.py old netgen_plain
+
+      # Windows has no such player: the instructions are read instead
+      - name: The instructions in it
+        if: always()
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            vs=$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath)
+            bin=$(ls -d "$(cygpath "$vs")"/VC/Tools/MSVC/*/bin/Hostx64/x64 | tail -1)
+            export PATH="$bin:$PATH"
+          fi
+          python tools/netgen_plain.py check netgen_plain || true

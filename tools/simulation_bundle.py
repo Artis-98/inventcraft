@@ -8,6 +8,7 @@ PyInstaller specs share this.
 """
 import importlib.metadata as metadata
 import importlib.util
+import os
 import platform
 import sys
 from pathlib import Path
@@ -35,6 +36,22 @@ def trim(analysis):
             d for d in getattr(analysis, name)
             if not (_occ(Path(d[0]).name) and Path(d[0]).name in ours
                     and Path(d[0]).parent.name != "netgen")])
+
+
+def plain():
+    """Netgen's built files for processors without AVX2, as data: they are
+    only looked at where they are wanted (inventcraft/simulation/mesher.py).
+    INVENTCRAFT_NETGEN_PLAIN names their folder, which tools/netgen_plain.py
+    makes."""
+    top = os.environ.get("INVENTCRAFT_NETGEN_PLAIN", "")
+    if not top or not os.path.isdir(top):
+        if sys.platform != "darwin":
+            print("NOTE: no mesher for processors without AVX2 in this "
+                  "build: INVENTCRAFT_NETGEN_PLAIN names none")
+        return []
+    return [(str(p), str(Path("netgen_plain")
+                         / p.relative_to(top).parent))
+            for p in sorted(Path(top).rglob("*")) if p.is_file()]
 
 
 def collect():
@@ -70,4 +87,4 @@ def collect():
     hidden = ["netgen.occ", "netgen.meshing", "netgen.libngpy", "pyngcore"]
     hidden += collect_submodules("pyamg", filter=lambda n: "test" not in n)
     # PyAMG asks its own metadata for its version when it is imported
-    return binaries, hidden, copy_metadata("pyamg")
+    return binaries, hidden, copy_metadata("pyamg") + plain()
