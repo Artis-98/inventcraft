@@ -19,6 +19,11 @@ from inventcraft.core.sketch import Sketch
 
 Vec = Tuple[float, float, float]
 TOL = 1e-6
+# the steps that can start a solid
+SOLID = ("extrude", "revolve", "sweep", "loft")
+# how far a sketch may be from what a constraint asks, in mm, and still be
+# said to meet it
+SAME = 1e-5
 
 
 class Unsupported(Exception):
@@ -203,6 +208,24 @@ class Stored:
             return _unit(n)
         return None
 
+    def on_face(self, p) -> bool:
+        """Whether ``p`` lies on the skin of the solid at all."""
+        if self.shape is None:
+            return False
+        from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+        from OCP.TopAbs import TopAbs_FACE
+        from OCP.TopExp import TopExp_Explorer
+        from OCP.gp import gp_Pnt
+        vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*p)).Vertex()
+        ex = TopExp_Explorer(self.shape, TopAbs_FACE)
+        while ex.More():
+            dist = BRepExtrema_DistShapeShape(vertex, ex.Current())
+            if dist.IsDone() and dist.Value() <= 1e-4:
+                return True
+            ex.Next()
+        return False
+
     def edge_at(self, p) -> Optional[Dict[str, Any]]:
         """The stored edge through ``p``: a line's ends, or a circle's
         centre, radius and ends."""
@@ -217,11 +240,21 @@ class Stored:
         from OCP.TopoDS import TopoDS
         from OCP.gp import gp_Pnt
         if self._edges is None:
+            # not where a round face is closed up: that is no edge anybody
+            # sees, and it ends on the ones that are
+            from OCP.BRepTools import BRepTools
+            from OCP.TopAbs import TopAbs_FACE
             self._edges = []
-            ex = TopExp_Explorer(self.shape, TopAbs_EDGE)
-            while ex.More():
-                self._edges.append(TopoDS.Edge_s(ex.Current()))
-                ex.Next()
+            faces = TopExp_Explorer(self.shape, TopAbs_FACE)
+            while faces.More():
+                face = TopoDS.Face_s(faces.Current())
+                faces.Next()
+                ex = TopExp_Explorer(face, TopAbs_EDGE)
+                while ex.More():
+                    edge = TopoDS.Edge_s(ex.Current())
+                    ex.Next()
+                    if not BRepTools.IsReallyClosed_s(edge, face):
+                        self._edges.append(edge)
         vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*p)).Vertex()
         best, found = 1e-3, None
         for edge in self._edges:
@@ -668,8 +701,6 @@ class SketchWriter:
 
     def finish(self, scope: Dict[str, float]) -> Dict[str, Any]:
         """The sketch, constrained as far as it keeps its shape."""
-        before = {pid: (p.x, p.y) for pid, p in self.sk.points.items()}
-        radii = {eid: e.radius for eid, e in self.sk.entities.items()}
         self.dropped = 0
         for kind, prm in self.constraints:
             try:
@@ -681,30 +712,15 @@ class SketchWriter:
                 self._apply_dimension(prm, scope)
             except (Unsupported, KeyError, IndexError, ValueError):
                 self.dropped += 1
-        moved = False
-        try:
-            self.sk.solve(scope)
-            moved = any(math.hypot(p.x - before[pid][0],
-                                   p.y - before[pid][1]) > 1e-5
-                        for pid, p in self.sk.points.items()
-                        if pid in before) or any(
-                abs(e.radius - radii[eid]) > 1e-5
-                for eid, e in self.sk.entities.items() if eid in radii)
-        except Exception:                               # noqa: BLE001
-            moved = True
-        if moved:
-            # what the constraints say is not the shape the file has: the
-            # shape wins, the constraints go
-            for pid, (x, y) in before.items():
-                if pid in self.sk.points:
-                    self.sk.points[pid].x, self.sk.points[pid].y = x, y
-            for eid, r in radii.items():
-                if eid in self.sk.entities:
-                    self.sk.entities[eid].radius = r
-            self.sk.constraints.clear()
-            self.notes.append("%s: its constraints and dimensions were left "
-                              "out, they would have moved it" % self.name)
-        elif self.dropped:
+        # the file keeps the sketch solved: nothing is to be moved, only
+        # asked whether what was read says the same.  Solving instead took
+        # minutes in a sketch of a few hundred curves
+        against = [cid for cid, off in self.sk.errors(scope).items()
+                   if off > SAME]
+        for cid in against:
+            del self.sk.constraints[cid]
+        self.dropped += len(against)
+        if self.dropped:
             self.notes.append("%s: %d constraint(s) left out" % (
                 self.name, self.dropped))
         self.sk.name_pool = None
@@ -776,29 +792,45 @@ class PartWriter:
         # every parameter and dimension name used so far
         self.taken: set = set()
         self.bodies = 0
+        self.axes = 0
+        # the piece each split cuts off, by its name, and that split
+        self.cut_off: Dict[str, Dict[str, Any]] = {}
         self.solid = False
         self.current: Optional[SketchWriter] = None
         self.properties: Dict[str, str] = {}
         self.planes = 0
 
     def model_now(self) -> Optional["Stored"]:
-        """The solid the steps written so far build, once per length."""
+        """The solid the steps written so far build, once per length.
+        The part is kept and only what was added since is built on it:
+        from nothing every time, a long part took minutes."""
         key = len(self.steps)
         if getattr(self, "_now", (None,))[0] == key:
             return self._now[1]
         found = None
-        if any(s["op"] in ("extrude", "revolve") for s in self.steps):
+        if any(s["op"] in SOLID for s in self.steps):
             try:
                 from inventcraft.bridge import ops
-                from inventcraft.bridge.workspace import Workspace
-                ws = Workspace()
-                doc = ops.call(ws, "new_document", {})["doc"]
-                done = ops.call(ws, "build", {"doc": doc,
-                                              "ops": list(self.steps)})
-                shape = ws.get(doc).document.shape
-                if done.get("ok") is not False and shape is not None:
-                    found = Stored(shape)
+                if getattr(self, "_trial", None) is None:
+                    from inventcraft.bridge.workspace import Workspace
+                    ws = Workspace()
+                    self._trial = [ws, ops.call(ws, "new_document",
+                                                {})["doc"], 0, {}]
+                ws, doc, built, ids = self._trial
+                if built >= 0:
+                    done = ops.call(ws, "build", {"doc": doc, "ops": [
+                        _with_ids(s, ids) for s in self.steps[built:]]})
+                    if done.get("ok") is False:
+                        self._trial[2] = -1     # nor will any later one
+                    else:
+                        self._trial[2] = key
+                        ids.update((c["op_id"], c["id"]) for c in
+                                   done["created"] if c.get("op_id"))
+                        shape = ws.get(doc).document.shape
+                        if shape is not None:
+                            found = Stored(shape)
             except Exception:                           # noqa: BLE001
+                self._trial = [None, "", -1, {}]
                 found = None
         self._now = (key, found)
         return found
@@ -958,6 +990,11 @@ class PartWriter:
                             distance2=round(-lo, 9))
             else:
                 raise Unsupported("an extrusion that starts off its sketch")
+        elif prm.get("to") is not None and not prm.get("taper") and \
+                self._level(prm["to"], sk.frame.n):
+            far = _dot(_sub(prm["to"], sk.frame.o), sk.frame.n)
+            step.update(extent="distance", distance=round(abs(far), 9),
+                        reversed=far < 0)
         elif prm.get("to") is not None:
             step.update(extent="to_plane", reversed=way == "negative",
                         extend_face=True,
@@ -967,30 +1004,51 @@ class PartWriter:
             step["distance"] = str(prm["distance"])
             if way == "symmetric":
                 step["extent"] = "symmetric"
+            elif prm.get("distance2"):
+                step.update(extent="asymmetric", reversed=way == "negative",
+                            distance2=str(prm["distance2"]))
             else:
                 step.update(extent="distance", reversed=way == "negative")
         else:
             raise Unsupported("an extrusion of %s" % sorted(prm))
         if prm.get("taper"):
-            raise Unsupported("a tapered extrusion")
+            step["taper"] = str(prm["taper"])
         if prm.get("from") is not None and step.get("extent") not in (
                 "distance", "asymmetric"):
             raise Unsupported("an extrusion from a face")
         self.steps.append(step)
         self.solid = self.solid or step["operation"] in ("new", "join")
 
+    def _level(self, point, normal) -> bool:
+        """Whether an extrusion up to ``point`` ends in the plane through
+        it: the point is on a flat face square to it, or beside the part
+        on no face at all, as the reader gives a plane."""
+        for model in (self.stored, None):
+            model = model or self.model_now()
+            if model is None:
+                continue
+            flat = model.face_normal(point)
+            if flat is not None:
+                return abs(abs(_dot(flat, normal)) - 1) < 1e-9
+            if model.on_face(point):
+                return False
+        return True
+
     def _solid_revolve(self, prm) -> None:
         ref, sk, profiles = self._profiles(prm)
-        if prm.get("direction") == "symmetric":
-            raise Unsupported("a symmetric revolve")
-        kind, axis = sk.lookup(prm["axis"])
-        if kind != "e" or sk.sk.entities[axis].kind != "line":
-            raise Unsupported("a revolve about %r" % prm["axis"])
         step = {"op": "revolve", "name": str(prm["name"]), "sketch": ref,
-                "profiles": profiles, "axis": "entity",
-                "axis_entity": axis,
-                "angle": str(prm.get("angle", "360"))}
-        if prm.get("direction") == "negative":
+                "profiles": profiles, "angle": str(prm.get("angle", "360"))}
+        about = prm["axis"]
+        if isinstance(about, dict) or str(about).upper() in ("X", "Y", "Z"):
+            step["axis"] = "axis:" + self._axis_line(about)
+        else:
+            kind, axis = sk.lookup(about)
+            if kind != "e" or sk.sk.entities[axis].kind != "line":
+                raise Unsupported("a revolve about %r" % about)
+            step.update(axis="entity", axis_entity=axis)
+        if prm.get("direction") == "symmetric":
+            step["extent"] = "symmetric"
+        elif prm.get("direction") == "negative":
             step["reversed"] = True
         self._body(step, prm)
         self.steps.append(step)
@@ -1029,9 +1087,9 @@ class PartWriter:
                         cb_diameter=str(prm["cb_diameter"]),
                         cb_depth=str(prm["cb_depth"]))
         elif kind == "countersink":
-            if "cs_diameter" not in prm:
-                raise Unsupported("a countersink")
-            raise Unsupported("a countersink")
+            step.update(hole_type="countersink",
+                        cb_diameter=str(prm["cs_diameter"]),
+                        cs_angle=str(prm["cs_angle"]))
         else:
             raise Unsupported("a %s hole" % kind)
         if prm.get("depth"):
@@ -1048,7 +1106,134 @@ class PartWriter:
             step["solids"] = [str(t) for t in prm["targets"]]
         self.steps.append(step)
 
-    def _plane(self, plane) -> str:
+    def _axis_line(self, axis) -> str:
+        """The name of an axis along that line: one of the part's own when
+        it is, else a work axis where two planes meet."""
+        if isinstance(axis, str):
+            return axis.upper()
+        at = tuple(float(v) for v in axis["origin"])
+        d = _unit(tuple(float(v) for v in (axis.get("dir")
+                                           or axis["direction"])))
+        off = _sub(at, _mul(d, _dot(at, d)))
+        if math.sqrt(_dot(off, off)) < 1e-9:
+            for name, along in (("X", (1.0, 0, 0)), ("Y", (0, 1.0, 0)),
+                                ("Z", (0, 0, 1.0))):
+                if _dot(d, along) > 1 - 1e-12:
+                    return name
+        self.axes += 1
+        name = "Axis %d" % self.axes
+        side = _unit(_cross(d, (0, 0, 1.0) if abs(d[2]) < 0.9
+                            else (1.0, 0, 0)))
+        other = _cross(d, side)
+        for which, normal, xdir in (("A", side, d), ("B", other, d)):
+            self.steps.append({
+                "op": "workplane", "mode": "placed",
+                "id": "ax%d%s" % (self.axes, which.lower()),
+                "name": "%s plane %s" % (name, which), "origin": list(at),
+                "normal": list(normal), "xdir": list(xdir)})
+        self.steps.append({"op": "workaxis", "name": name, "mode": "planes",
+                           "plane_a": "%s plane A" % name,
+                           "plane_b": "%s plane B" % name})
+        return name
+
+    def _along(self, d) -> Tuple[str, bool]:
+        """The axis to pattern along, and whether the other way."""
+        d = _unit(tuple(float(v) for v in d))
+        for name, axis in (("X", (1, 0, 0)), ("Y", (0, 1, 0)),
+                           ("Z", (0, 0, 1))):
+            dot = _dot(d, axis)
+            if abs(abs(dot) - 1) < 1e-9:
+                return name, dot < 0
+        return self._axis_line({"origin": (0, 0, 0), "dir": d}), False
+
+    def _solid_sweep(self, prm) -> None:
+        ref, _sk, profiles = self._profiles(prm)
+        path, sk = self._sketch(str(prm["path_sketch"]))
+        known = ("sketch", "profiles", "exact_regions", "path_sketch",
+                 "path", "name", "operation", "body_name", "targets")
+        more = sorted(k for k in prm if k not in known and prm[k])
+        if more:
+            raise Unsupported("a sweep with %s" % ", ".join(more))
+        step = {"op": "sweep", "name": str(prm["name"]), "sketch": ref,
+                "profiles": profiles, "path_id": path,
+                "path": ["%s.#e%d" % (path, sk.lookup(c)[1])
+                         for c in prm["path"]]}
+        self._body(step, prm)
+        self.steps.append(step)
+        self.solid = True
+
+    def _solid_loft(self, prm) -> None:
+        known = ("sections", "name", "operation", "body_name", "targets",
+                 "exact_regions")
+        more = sorted(k for k in prm if k not in known and prm[k])
+        if more:
+            raise Unsupported("a loft with %s" % ", ".join(more))
+        sections, profiles = [], []
+        for one in prm["sections"]:
+            ref, _sk, got = self._profiles(one)
+            if len(got) != 1:
+                raise Unsupported("a loft through a section of several "
+                                  "regions")
+            sections.append(ref)
+            profiles += got
+        step = {"op": "loft", "name": str(prm["name"]), "sections": sections,
+                "profiles": profiles}
+        self._body(step, prm)
+        self.steps.append(step)
+        self.solid = True
+
+    def _solid_split_body(self, prm) -> None:
+        if not isinstance(prm.get("plane"), dict):
+            raise Unsupported("a split along a curve")
+        self.steps.append({
+            "op": "split", "name": str(prm["name"]), "mode": "solid",
+            "solids": [str(prm["body"])], "keep": "both",
+            "plane": self._plane(prm["plane"], "Split plane")})
+        self.cut_off[str(prm.get("body_name") or "")] = self.steps[-1]
+
+    def _solid_remove(self, prm) -> None:
+        for body in prm["bodies"]:
+            split = self.cut_off.pop(str(body), None)
+            if split is None or split is not self.steps[-1]:
+                raise Unsupported("a removed body")
+            # Inventor's Trim Solid, which is what the file had
+            split["keep"] = "front"
+
+    def _solid_pattern_circular(self, prm) -> None:
+        about = self._axis_line(prm["axis"])
+        step = {"op": "pattern", "name": str(prm["name"]),
+                "mode": "circular", "axis": about,
+                "count1": str(prm["count"]),
+                "flip1": bool(prm.get("reversed"))}
+        if prm.get("angle") in (None, ""):
+            step["full_circle"] = True
+        else:
+            # the reader gives a whole turn as an angle too, and shares it
+            # out evenly then
+            angle = self.value(prm["angle"])
+            step.update(full_circle=abs(abs(angle) - 360) < 1e-9,
+                        angle=_expression(prm["angle"]))
+            if step["full_circle"] and angle < 0:
+                step["flip1"] = not step["flip1"]
+        self._copied(step, prm)
+        self.steps.append(step)
+
+    def _copied(self, step, prm) -> None:
+        if prm.get("bodies"):
+            step.update(of="bodies", bodies=[str(b) for b in prm["bodies"]],
+                        copies="join" if prm.get("join") else "new")
+        else:
+            step["parents"] = [str(f) for f in prm["features"]]
+
+    def value(self, expression) -> float:
+        """What an expression of the file comes to."""
+        from inventcraft.core.params import evaluate
+        scope = self.scope()
+        got = scope.get(str(expression))
+        return float(got if got is not None
+                     else evaluate(_expression(expression), scope))
+
+    def _plane(self, plane, called: str = "Mirror plane") -> str:
         if isinstance(plane, str):
             key = plane.upper()
             if key in ("XY", "XZ", "YZ"):
@@ -1061,28 +1246,82 @@ class PartWriter:
         if math.sqrt(_dot(xdir, xdir)) < 1e-6:
             xdir = (1.0, 0.0, 0.0)
         self.steps.append({"op": "workplane", "id": wid, "mode": "placed",
-                           "name": "Mirror plane %d" % self.planes,
+                           "name": "%s %d" % (called, self.planes),
                            "origin": [float(v) for v in plane["origin"]],
                            "normal": list(normal), "xdir": list(_unit(xdir))})
         return "$" + wid
 
     def _solid_mirror(self, prm) -> None:
-        self.steps.append({"op": "mirror", "name": str(prm["name"]),
-                           "parents": [str(f) for f in prm["features"]],
-                           "plane": self._plane(prm["plane"])})
+        step = {"op": "mirror", "name": str(prm["name"]),
+                "plane": self._plane(prm["plane"])}
+        if prm.get("bodies"):
+            if not prm.get("combine"):
+                raise Unsupported("a mirrored solid kept apart")
+            step.update(scope="body", solids=[str(b) for b in prm["bodies"]])
+        else:
+            step["parents"] = [str(f) for f in prm["features"]]
+        self.steps.append(step)
 
     def _solid_pattern_rectangular(self, prm) -> None:
         step = {"op": "pattern", "name": str(prm["name"]),
                 "mode": "rectangular",
-                "parents": [str(f) for f in prm["features"]],
                 "count1": str(prm["count1"]),
                 "spacing1": str(prm["spacing1"])}
-        step["dir1"], step["flip1"] = _axis_of(prm["dir1"])
+        self._copied(step, prm)
+        step["dir1"], step["flip1"] = self._along(prm["dir1"])
         if prm.get("count2"):
             step["count2"] = str(prm["count2"])
             step["spacing2"] = str(prm["spacing2"])
-            step["dir2"], step["flip2"] = _axis_of(prm["dir2"])
+            step["dir2"], step["flip2"] = self._along(prm["dir2"])
         self.steps.append(step)
+
+    # solids and faces moved about ------------------------------------
+    def _solid_combine(self, prm) -> None:
+        self.steps.append({"op": "combine", "name": str(prm["name"]),
+                           "base": str(prm["target"]),
+                           "tools": [str(t) for t in prm["tools"]],
+                           "operation": str(prm.get("operation", "join")),
+                           "keep_tools": bool(prm.get("keep_tools"))})
+
+    def _solid_move(self, prm) -> None:
+        step = {"op": "move", "name": str(prm["name"]),
+                "solids": [str(b) for b in prm["bodies"]]}
+        go = [_expression(v) for v in prm.get("translate") or ("0",) * 3]
+        if prm.get("angle") not in (None, "", 0):
+            angle = self.value(prm["angle"])
+            turn, back = _turn(prm["axis"], prm.get("origin") or (0, 0, 0),
+                               angle)
+            for key, value in zip(("rx", "ry", "rz"), turn):
+                step[key] = _number(value)
+            go = [v if abs(by) < 1e-12 else "%s + (%s)" % (v, _number(by))
+                  for v, by in zip(go, back)]
+        step.update(zip(("dx", "dy", "dz"), go))
+        self.steps.append(step)
+
+    def _faces(self, points) -> Dict[str, Any]:
+        return {"faces": [{"near": [float(v) for v in p], "count": 1}
+                          for p in points]}
+
+    def _solid_transform_face(self, prm) -> None:
+        if prm.get("angle") not in (None, "", 0):
+            raise Unsupported("a turned face")
+        step = {"op": "direct", "mode": "move", "name": str(prm["name"]),
+                "refs": self._faces([prm["face"]])}
+        step.update(zip(("dx", "dy", "dz"), (
+            _expression(v) if isinstance(v, str) else _number(v)
+            for v in prm["translate"])))
+        self.steps.append(step)
+
+    def _solid_offset_face(self, prm) -> None:
+        self.steps.append({"op": "direct", "mode": "size",
+                           "name": str(prm["name"]),
+                           "refs": self._faces(prm["faces"]),
+                           "distance": _expression(prm["distance"])})
+
+    def _face_delete(self, prm) -> None:
+        self.steps.append({"op": "direct", "mode": "delete",
+                           "name": str(prm["name"]),
+                           "refs": self._faces(prm["faces"])})
 
     def _solid_shell(self, prm) -> None:
         faces = prm.get("faces") or []
@@ -1094,13 +1333,43 @@ class PartWriter:
         self.steps.append(step)
 
 
-def _axis_of(d) -> Tuple[str, bool]:
-    d = _unit(tuple(float(v) for v in d))
-    for name, axis in (("X", (1, 0, 0)), ("Y", (0, 1, 0)), ("Z", (0, 0, 1))):
-        dot = _dot(d, axis)
-        if abs(abs(dot) - 1) < 1e-9:
-            return name, dot < 0
-    raise Unsupported("a pattern along a slanted direction")
+def _with_ids(value, ids: Dict[str, int]):
+    """A step with what it says of earlier ones by their names in the same
+    build said by the features they became."""
+    if isinstance(value, dict):
+        return {k: v if k in ("id", "name") else _with_ids(v, ids)
+                for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_with_ids(v, ids) for v in value]
+    if isinstance(value, str) and value.startswith("$"):
+        name, _dot_, rest = value[1:].partition(".")
+        if name in ids and rest.startswith("#e"):
+            return [ids[name], int(rest[2:])]
+        return ids.get(value[1:], value)
+    return value
+
+
+def _number(v: float) -> str:
+    return ("%.9f" % float(v)).rstrip("0").rstrip(".") or "0"
+
+
+def _turn(axis, origin, angle: float) -> Tuple[Vec, Vec]:
+    """A turn about any line, as turns about X, then Y, then Z through the
+    part's origin, and the move that brings it back to that line."""
+    import numpy as np
+    k = np.array(_unit(tuple(float(v) for v in axis)))
+    a = math.radians(float(angle))
+    cross = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
+    r = np.eye(3) + math.sin(a) * cross + (1 - math.cos(a)) * cross @ cross
+    ry = math.asin(max(-1.0, min(1.0, -r[2, 0])))
+    if abs(math.cos(ry)) > 1e-9:
+        rx = math.atan2(r[2, 1], r[2, 2])
+        rz = math.atan2(r[1, 0], r[0, 0])
+    else:
+        rx, rz = math.atan2(-r[1, 2], r[1, 1]), 0.0
+    o = np.array([float(v) for v in origin])
+    return (tuple(math.degrees(v) for v in (rx, ry, rz)),
+            tuple(float(v) for v in o - r @ o))
 
 
 UNITS = re.compile(r"(?<![A-Za-z_])ul\b")
@@ -1168,6 +1437,10 @@ def translate(data: Dict[str, Any], stored_shape,
                                  str(item.get("reason", "")).split(" (")[0]))
     writer = PartWriter(data, stored_shape, faces)
     steps = writer.write()
-    if not any(s["op"] in ("extrude", "revolve") for s in steps):
+    if not any(s["op"] in SOLID for s in steps) and (
+            stored_shape is not None
+            or not any(s["op"] == "sketch" for s in steps)):
+        # with neither solid nor features it is a part of sketches only, a
+        # floor plan say, and comes in as those
         raise Unsupported("no feature that makes a solid")
     return steps, writer.notes, writer.properties

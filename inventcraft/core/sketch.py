@@ -1770,7 +1770,10 @@ class Sketch:
             self.dof = n
             self.solve_message = "unconstrained"
             self.conflicting = []
-            self._analyse_freedom(layout, np.zeros((0, n)), 0)
+            if n > lstsq.MANY:
+                self._freedom_by_parts(layout, np.zeros((0, n)), [])
+            else:
+                self._analyse_freedom(layout, np.zeros((0, n)), 0)
             return True
 
         # Dragging runs in two passes.  The first uses the soft cursor anchor
@@ -1793,9 +1796,12 @@ class Sketch:
 
         J = self._jacobian(residuals, x, hard, sparse) if hard.size \
             else np.zeros((0, n))
-        rank = int(np.linalg.matrix_rank(J, tol=1e-8)) if J.size else 0
-        self.dof = max(0, n - rank)
-        self._analyse_freedom(layout, J, rank)
+        if sparse is not None and n > lstsq.MANY and sparse.rows == len(J):
+            self._freedom_by_parts(layout, J, sparse.parts())
+        else:
+            rank = int(np.linalg.matrix_rank(J, tol=1e-8)) if J.size else 0
+            self.dof = max(0, n - rank)
+            self._analyse_freedom(layout, J, rank)
         if not converged:
             self.solve_message = "over-constrained or inconsistent"
             self.conflicting = self._find_conflicts(idx, scope, x)
@@ -1854,18 +1860,66 @@ class Sketch:
                     self.free_radii.add(oid)
         self._free_directions(layout, null_basis)
 
-    def _free_directions(self, layout, null_basis: np.ndarray) -> None:
+    def _freedom_by_parts(self, layout, J: np.ndarray, parts) -> None:
+        """``dof`` and what :meth:`_analyse_freedom` finds, for a big sketch:
+        each part that has nothing to do with the others on its own.  All at
+        once, a floor plan of a few thousand lines took many minutes."""
+        n = len(layout)
+        self.free_points, self.free_radii = set(), set()
+        self.free_motion, self.free_turn = {}, set()
+        rank = 0
+        # where each unknown is: (its part's ways to move, its column there);
+        # one no constraint looks at moves as it likes
+        home: List[Optional[Tuple[int, int]]] = [None] * n
+        ways: List[np.ndarray] = []
+        for rows, cols in parts:
+            try:
+                _u, s, vt = np.linalg.svd(J[np.ix_(rows, cols)])
+            except np.linalg.LinAlgError:
+                s, vt = np.ones(len(cols)), np.eye(len(cols))
+            held = int(np.count_nonzero(s > 1e-8))
+            rank += held
+            for j, c in enumerate(cols):
+                home[c] = (len(ways), j)
+            ways.append(vt[held:])
+        self.dof = max(0, n - rank)
+        for i, (tag, oid, _) in enumerate(layout):
+            at = home[i]
+            if at is None or np.abs(ways[at[0]][:, at[1]]).max(
+                    initial=0.0) > 1e-7:
+                (self.free_points if tag in ("px", "py")
+                 else self.free_radii).add(oid)
+
+        def moves(cols):
+            out = []
+            for part in {home[c][0] for c in cols
+                         if c is not None and home[c] is not None}:
+                m = np.zeros((len(ways[part]), len(cols)))
+                for j, c in enumerate(cols):
+                    if c is not None and home[c] and home[c][0] == part:
+                        m[:, j] = ways[part][:, home[c][1]]
+                out.append(m)
+            for c in {c for c in cols if c is not None and home[c] is None}:
+                out.append(np.array([[1.0 if c == d else 0.0
+                                      for d in cols]]))
+            return np.vstack(out) if out else np.zeros((0, len(cols)))
+        self._free_directions(layout, None, moves)
+
+    def _free_directions(self, layout, null_basis, moves=None) -> None:
         """From the ways the whole sketch can still move, each point's own
         ways (Inventor's degrees of freedom arrows) and the lines that can
-        still turn."""
+        still turn.  ``moves``, for a big sketch, gives the ways some of the
+        unknowns move instead."""
         index = {}
         for i, (tag, oid, _) in enumerate(layout):
             index[(tag, oid)] = i
-        k = null_basis.shape[0]
 
-        def motion(pid):
-            cols = [index.get(("px", pid)), index.get(("py", pid))]
-            m = np.zeros((k, 2))
+        def motion(*pids):
+            cols = [index.get((tag, pid)) for pid in pids
+                    for tag in ("px", "py")]
+            if moves is not None:
+                return moves(cols)
+            m = np.zeros((null_basis.shape[0], len(cols)))
             for j, c in enumerate(cols):
                 if c is not None:
                     m[:, j] = null_basis[:, c]
@@ -1890,7 +1944,8 @@ class Sketch:
             length2 = dx * dx + dy * dy
             if length2 < 1e-18:
                 continue
-            ma, mb = motion(a.id), motion(b.id)
+            both = motion(a.id, b.id)
+            ma, mb = both[:, :2], both[:, 2:]
             # how fast its angle changes along each way the sketch can move
             turn = ((mb[:, 1] - ma[:, 1]) * dx
                     - (mb[:, 0] - ma[:, 0]) * dy) / length2
@@ -1924,6 +1979,29 @@ class Sketch:
     def _jacobian(fn, x: np.ndarray, r0: np.ndarray,
                   sparsity=None) -> np.ndarray:
         return lstsq.jacobian(fn, x, r0, sparsity)
+
+    def errors(self, scope: Optional[Dict[str, float]] = None
+               ) -> Dict[int, float]:
+        """How far the sketch as it stands is from what each constraint
+        asks (mm), by constraint.  Nothing is moved."""
+        layout, x = self._variable_map()
+        idx = self._index(layout)
+        scope = self.dimension_scope(scope)
+        kept, out = self.constraints, {}
+        try:
+            self.constraints = {}
+            # what an arc and a fixed point ask comes first in every answer
+            always = self._residual_builder(idx, scope)(x).size
+            for cid, c in kept.items():
+                if not c.driving:
+                    continue
+                self.constraints = {cid: c}
+                off = self._residual_builder(idx, scope)(x)
+                off = off[always:]
+                out[cid] = float(np.abs(off).max()) if off.size else 0.0
+        finally:
+            self.constraints = kept
+        return out
 
     def _find_conflicts(self, idx, scope, x: np.ndarray) -> List[int]:
         """Constraints whose residual is still large after a failed solve."""

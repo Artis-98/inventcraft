@@ -24,22 +24,23 @@ import tarfile
 import zipfile
 from typing import Any, Dict, List, Optional
 
-VERSION = "0.4.0"
+VERSION = "0.6.1"
 REPO = "patrickiel/solidcraft-autodesk-import"
 HOME = "https://github.com/" + REPO
 URL = HOME + "/releases/download/v%s/%s"
 # the release's files, by platform: name, size and SHA-256
 ASSETS = {
-    "windows-x86_64": ("autodesk2sc-windows-x86_64.zip", 2906533,
-                       "749c32e2a41a68c76810289edc333acdd0288733074776d7ec1efc3754260ac6"),
-    "linux-x86_64": ("autodesk2sc-linux-x86_64.tar.gz", 2853880,
-                     "7dd85d823ab675223e80eb5396d72bb6079758d2ac4392c27ca27b0766acefdb"),
-    "macos-arm64": ("autodesk2sc-macos-arm64.tar.gz", 2499536,
-                    "9b64bee8962b6ce819bd73e71d175c54c4ec4a1aa5b2b67483397cbf60e91484"),
+    "windows-x86_64": ("autodesk2sc-windows-x86_64.zip", 4180493,
+                       "b24383d4209605f4137d5d9f0dc1f4b2efc15f0bf751dac2a266923b42003f32"),
+    "linux-x86_64": ("autodesk2sc-linux-x86_64.tar.gz", 4110540,
+                     "ba167c970c5d2f6da2f1b7281a32ed203c09b085b5001e5efaeced1f97faf1e3"),
+    "macos-arm64": ("autodesk2sc-macos-arm64.tar.gz", 3599950,
+                    "bef78b2d70aa8d9b2afefd7f01f2a1729d01760e157ab384b722e29c3849a40d"),
 }
 EXE = "autodesk2sc.exe" if sys.platform == "win32" else "autodesk2sc"
 # where a build puts it, beside this file
 BUNDLED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bin")
+STAMP = "release.txt"
 
 
 class ToolError(RuntimeError):
@@ -67,6 +68,15 @@ def _in(base: str) -> str:
     return ""
 
 
+def _stamp(base: str) -> str:
+    """Which release a build's copy is."""
+    try:
+        with open(os.path.join(base, STAMP), encoding="ascii") as fh:
+            return fh.read().strip()
+    except OSError:
+        return ""
+
+
 def find(data_folder: str) -> str:
     """The reader's program, "" when it is not here.  An
     ``INVENTCRAFT_AUTODESK2SC`` environment variable names another
@@ -75,7 +85,9 @@ def find(data_folder: str) -> str:
     own = os.environ.get("INVENTCRAFT_AUTODESK2SC", "")
     if own and os.path.isfile(own):
         return own
-    shipped = _in(os.path.join(BUNDLED, platform_key()))
+    base = os.path.join(BUNDLED, platform_key())
+    shipped = _in(base) if getattr(sys, "frozen", False) \
+        or _stamp(base) == VERSION else ""
     if shipped:
         if sys.platform == "win32" or os.access(shipped, os.X_OK):
             return shipped
@@ -101,9 +113,16 @@ def bundle() -> str:
         return ""
     target = os.path.join(BUNDLED, key)
     found = _in(target)
-    if found:
+    if found and _stamp(target) == VERSION:
         return found
-    return fetch(target)
+    # an earlier build's, maybe an older release: never shipped as this one
+    if os.path.isdir(target):
+        import shutil
+        shutil.rmtree(target)
+    found = fetch(target)
+    with open(os.path.join(target, STAMP), "w", encoding="ascii") as fh:
+        fh.write(VERSION)
+    return found
 
 
 def describe() -> str:

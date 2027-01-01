@@ -19,6 +19,7 @@ named by its name instead.
 from __future__ import annotations
 
 import ast
+import json
 import math
 import os
 import re
@@ -102,6 +103,8 @@ class Build:
         # (the number, its unit, which op it was written in)
         self.literals: List[Tuple[float, str, int]] = []
         self.op_index = 0
+        # the last sketch whose regions were asked for, and they
+        self._regions: Optional[Tuple[Any, List[Dict[str, Any]]]] = None
         # how each reference a pick used was resolved (refs: via)
         self.vias: List[Dict[str, Any]] = []
         # code features this build could not run: their source is not
@@ -279,8 +282,15 @@ class Build:
         self.doc.rebuild()
         ctx = BuildContext(self.doc.params.scope())
         ctx.sketches = dict(self.doc.all_sketches())
-        return sorted(collect_regions(ctx, {sketch_id}),
-                      key=lambda r: -r["area"])
+        sketch = ctx.sketches.get(sketch_id)
+        # a floor plan takes a second or more, and is asked about again for
+        # every region picked in it
+        now = (sketch_id, json.dumps(sketch.to_dict(), default=str)
+               if sketch is not None else "")
+        if self._regions is None or self._regions[0] != now:
+            self._regions = (now, sorted(
+                collect_regions(ctx, {sketch_id}), key=lambda r: -r["area"]))
+        return list(self._regions[1])
 
     @staticmethod
     def _open_as_surface(sketch: Any) -> List[str]:
