@@ -1,12 +1,14 @@
 """An import owns only a folder it reserved itself."""
 import os
+import sys
 import tempfile
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
-import harness  # noqa: F401
-from inventcraft.core import dropped
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import harness  # noqa: E402,F401
+from inventcraft.core import dropped  # noqa: E402
 
 root = Path(tempfile.mkdtemp())
 archive = root / "Kit.zip"

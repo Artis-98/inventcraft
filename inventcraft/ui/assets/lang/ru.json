@@ -4,6 +4,7 @@
     "Save the assembly first: a STEP file is kept as a part in a Library folder beside it.": "Сначала сохраните сборку: файл STEP хранится как деталь в папке Library рядом с ней.",
     "%s was not placed. %s": "%s не вставлен. %s",
     "There are too many files in it.": "В нём слишком много файлов.",
+    "Two files would have the same name: %s and %s. Rename one before placing them.": "Два файла получили бы одно имя: %s и %s. Переименуйте один перед вставкой.",
     "It is locked with a password. Unpack it first.": "Он защищён паролем. Сначала распакуйте его.",
     "There is no part, assembly, STEP or IGES file in it.": "В нём нет детали, сборки или файла STEP или IGES.",
     "It is too big to place from. Unpack it and drop the files you need.": "Он слишком велик. Распакуйте его и перетащите нужные файлы.",

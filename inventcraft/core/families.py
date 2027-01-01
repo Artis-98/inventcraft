@@ -637,8 +637,8 @@ def file(fam: PartFamily, part_path: str, folder: str) -> PartFamily:
             identified = before is not None and any(
                 line.strip() == "# id: " + before.id for line in stream)
         if not identified:
-            raise ValueError("There is another %s.csv in that folder already. "
-                             "Give the family another name." % stem)
+            raise ValueError("There is another %s in that folder already. Give "
+                             "the family another name." % (stem + ".csv"))
     if before is None and not same(part_path, part) and os.path.exists(part):
         raise ValueError("There is another %s in that folder already. Give "
                          "the family another name." % stem)

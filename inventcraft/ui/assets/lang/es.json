@@ -4,6 +4,7 @@
     "Save the assembly first: a STEP file is kept as a part in a Library folder beside it.": "Guarde primero el ensamblaje: un archivo STEP se guarda como pieza en una carpeta Library junto a él.",
     "%s was not placed. %s": "%s no se ha colocado. %s",
     "There are too many files in it.": "Contiene demasiados archivos.",
+    "Two files would have the same name: %s and %s. Rename one before placing them.": "Dos archivos tendrían el mismo nombre: %s y %s. Cambie el nombre de uno antes de colocarlos.",
     "It is locked with a password. Unpack it first.": "Está protegido con contraseña. Descomprímalo primero.",
     "There is no part, assembly, STEP or IGES file in it.": "No contiene ninguna pieza, ensamblaje ni archivo STEP o IGES.",
     "It is too big to place from. Unpack it and drop the files you need.": "Es demasiado grande. Descomprímalo y suelte los archivos que necesite.",
