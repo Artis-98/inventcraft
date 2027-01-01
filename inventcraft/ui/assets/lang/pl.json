@@ -1,6 +1,12 @@
 {
 "name": "Polski",
 "strings": {
+    "Set Elephant foot to 0 mm to export face colours.": "Aby wyeksportować kolory ścian, ustaw stopę słonia na 0 mm.",
+    "Face Appearance...": "Wygląd ściany...",
+    "Clear Face Appearance": "Usuń wygląd ściany",
+    "Face appearance: %s": "Wygląd ściany: %s",
+    "From body": "Z bryły",
+    "Face not found for appearance: %s": "Nie znaleziono ściany dla wyglądu: %s",
     "Typical length": "Typowa długość",
     "Typical height": "Typowa wysokość",
     "Ball Screw": "Śruba kulowa",

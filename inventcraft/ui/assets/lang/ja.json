@@ -1,6 +1,12 @@
 {
 "name": "日本語",
 "strings": {
+    "Set Elephant foot to 0 mm to export face colours.": "面の色をエクスポートするには、エレファントフットを 0 mm に設定してください。",
+    "Face Appearance...": "面の外観...",
+    "Clear Face Appearance": "面の外観を解除",
+    "Face appearance: %s": "面の外観: %s",
+    "From body": "ボディから継承",
+    "Face not found for appearance: %s": "外観 %s に対応する面が見つかりません",
     "Typical length": "代表的な長さ",
     "Typical height": "代表的な高さ",
     "Ball Screw": "ボールねじ",

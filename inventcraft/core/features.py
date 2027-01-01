@@ -4221,8 +4221,11 @@ class PrimitiveFeature(Feature):
         else:
             raise FeatureError("%s: unknown primitive %r" % (self.name, self.kind))
 
+        tags = provenance.FaceTags(tool)
+        for i in range(tags.count):
+            tags.tags[i] = {provenance.role_name(self.id, "%s.%d" % (self.kind, i))}
         ctx.apply(tool, self.operation, self.id, name=self.body_name,
-                  targets=self.solids)
+                  targets=self.solids, tool_tags=tags)
 
     def summary(self) -> str:
         return "%s: %s (%s, %s, %s)" % (self.name, self.kind, self.a, self.b,
@@ -5147,7 +5150,9 @@ class MirrorFeature(Feature):
                     raise FeatureError("%s: the solid %s no longer exists"
                                        % (self.name, name))
                 copy = kernel.mirror(solid.shape, plane)
-                solid.shape = kernel.combine(solid.shape, copy, JOIN)
+                old = ctx.tags_of(solid)
+                extra = ctx.copy_tags(old, copy, str(self.id))
+                solid.shape, solid.tags = ctx._merge(solid.shape, old, copy, extra, JOIN)
                 made.append((copy, JOIN))
             remember_tools(ctx, self.id, made)
             return
@@ -5583,13 +5588,22 @@ class PatternFeature(Feature):
         for body in sources:
             original = body.shape
             copies = [transform(original) for transform in placements[1:]]
+            old = ctx.tags_of(body)
+            extras = [ctx.copy_tags(old, copy, "%d.%d" % (self.id, i))
+                      for i, copy in enumerate(copies, 1)]
             if self.copies == NEW_BODY:
-                for n, copy in enumerate(copies, start=2):
+                for n, (copy, tags) in enumerate(zip(copies, extras), start=2):
                     ctx.bodies.append(Body(_copy_name(ctx, body.name, n),
-                                           copy))
+                                           copy, tags))
                 continue
-            body.shape = kernel.unify(
-                kernel.boolean_many(original, copies, JOIN))
+            joined, history = kernel.boolean_many_h(original, copies, JOIN)
+            tags = ctx.carry(old, history, joined)
+            if tags is not None:
+                for extra in extras:
+                    if extra is not None:
+                        extra.fold_into(tags, history)
+            body.shape, history = kernel.unify_h(joined)
+            body.tags = ctx.carry(tags, history, body.shape)
 
     def _axis(self, ctx: BuildContext, name: str,
               ref: Optional[RefSet] = None, flip: bool = False) -> WorkAxis:

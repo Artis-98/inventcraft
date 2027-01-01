@@ -1186,7 +1186,7 @@ class Viewport(QtWidgets.QWidget):
         source = getattr(self, "body_colour_source", None)
         self._paint = list(source() or []) if source is not None else []
         if self._paint:
-            look = (look, tuple(c for _b, c in self._paint))
+            look = (look, tuple((b, c) for b, c in self._paint))
         if (self.has_model and shape is not None
                 and kernel.same_shape(shape, self._model_shape)
                 and (not self._paint and not getattr(
@@ -1252,9 +1252,18 @@ class Viewport(QtWidgets.QWidget):
         TopExp.MapShapes_s(shape, TopAbs_SOLID, held)
         shells = TopTools_IndexedMapOfShape()
         TopExp.MapShapes_s(shape, TopAbs_SHELL, shells)
+        from OCP.TopAbs import TopAbs_FACE
+        faces = None
         out = []
         for b, c in paint:
             if b is None or b.IsNull():
+                continue
+            if b.ShapeType() == TopAbs_FACE:
+                if faces is None:
+                    faces = TopTools_IndexedMapOfShape()
+                    TopExp.MapShapes_s(shape, TopAbs_FACE, faces)
+                if faces.Contains(b):
+                    out.append((b, c))
                 continue
             if held.Contains(b):
                 out.append((b, c))
@@ -1297,7 +1306,10 @@ class Viewport(QtWidgets.QWidget):
         ais = AIS_ColoredShape(shape) if paint else AIS_Shape(shape)
         self.apply_appearance(ais, appearance)
         for solid, colour in paint:
-            self._paint_piece(ais, solid, colour)
+            if isinstance(colour, str):
+                self._paint_piece(ais, solid, colour)
+            else:
+                self._paint_piece(ais, solid, colour.colour, colour)
         drawer = ais.Attributes()
         drawer.SetFaceBoundaryDraw(True)
         _hide_seams(drawer)
@@ -1589,9 +1601,10 @@ class Viewport(QtWidgets.QWidget):
         """
         from OCP.TopoDS import TopoDS_Iterator
         from ..core.parts import BodyLooks
+        from ..core import facepaint
 
         if isinstance(looks, BodyLooks) and not looks.fit(shape):
-            yield shape, looks.whole
+            yield from facepaint.pieces(shape, looks.whole)
             return
         children = TopoDS_Iterator(shape)
         for look in looks:
@@ -1601,7 +1614,7 @@ class Viewport(QtWidgets.QWidget):
             if isinstance(look, list):
                 yield from Viewport._look_pieces(child, look)
             elif look is not None:
-                yield child, look
+                yield from facepaint.pieces(child, look)
             children.Next()
 
     def clear_components(self) -> None:
@@ -4448,6 +4461,16 @@ class Viewport(QtWidgets.QWidget):
             oid = entry[2] if len(entry) > 2 else None
             if not appearance.pictured or appearance.opacity < 0.999:
                 continue
+            # A raised texture on the parent would cover its painted faces.
+            # Keep the original location so the texture moves with a component.
+            painted = getattr(appearance, "faces", None)
+            if painted:
+                local = shape.Located(TopLoc_Location())
+                plain_faces = [f for n, f in enumerate(kernel.faces(local))
+                               if n not in painted]
+                if not plain_faces:
+                    continue
+                shape = kernel.compound(plain_faces).Located(shape.Location())
             override = getattr(self, "_bump_override", None)
             if override is not None:
                 appearance = dataclasses.replace(appearance, **override)
@@ -6885,7 +6908,7 @@ class Viewport(QtWidgets.QWidget):
                 self._menu_pos = QtCore.QPoint(pos)
                 if not self.plane_mode:
                     self._detect(pos.x(), pos.y())
-                    self.context.SelectDetected()
+                    self._select_menu_target()
                     self.view.Redraw()
                     self.selection_changed.emit()
                 self._context_menu(pos)
@@ -7152,6 +7175,16 @@ class Viewport(QtWidgets.QWidget):
     home_clicked = QtCore.Signal()
     cube_menu_requested = QtCore.Signal(QtCore.QPoint)
     orbit_menu_requested = QtCore.Signal(QtCore.QPoint)
+
+    def _select_menu_target(self) -> None:
+        # Keep a group of selected part faces when its menu is opened.
+        ctx = self.context
+        if self._model_shape is not None and ctx.HasDetected() and ctx.HasDetectedShape():
+            target = ctx.DetectedShape()
+            if target.ShapeType() == TopAbs_FACE and any(
+                    f.IsSame(target) for f in self.selected_faces()):
+                return
+        ctx.SelectDetected()
 
     def _context_menu(self, pos: QtCore.QPoint) -> None:
         self.context_menu_requested.emit(self.mapToGlobal(pos))

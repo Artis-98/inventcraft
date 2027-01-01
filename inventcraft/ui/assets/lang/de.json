@@ -1,6 +1,12 @@
 {
 "name": "Deutsch",
 "strings": {
+    "Set Elephant foot to 0 mm to export face colours.": "Stellen Sie den Elefantenfuß auf 0 mm, um Flächenfarben zu exportieren.",
+    "Face Appearance...": "Flächendarstellung...",
+    "Clear Face Appearance": "Flächendarstellung entfernen",
+    "Face appearance: %s": "Flächendarstellung: %s",
+    "From body": "Vom Körper",
+    "Face not found for appearance: %s": "Fläche für Darstellung nicht gefunden: %s",
     "Typical length": "Typische Länge",
     "Typical height": "Typische Höhe",
     "Ball Screw": "Kugelgewindespindel",

@@ -1,6 +1,12 @@
 {
 "name": "中文（简体）",
 "strings": {
+    "Set Elephant foot to 0 mm to export face colours.": "要导出面颜色，请将象脚设为 0 mm。",
+    "Face Appearance...": "面外观...",
+    "Clear Face Appearance": "清除面外观",
+    "Face appearance: %s": "面外观：%s",
+    "From body": "继承实体外观",
+    "Face not found for appearance: %s": "找不到对应此外观的面：%s",
     "Typical length": "典型长度",
     "Typical height": "典型高度",
     "Ball Screw": "滚珠丝杠",

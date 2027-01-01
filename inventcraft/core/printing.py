@@ -144,7 +144,7 @@ def triangulate(shape, deflection: float = 0.1,
 
 
 def indexed(shape, deflection: float = 0.05,
-            angle: float = 0.3) -> Tuple[np.ndarray, np.ndarray]:
+            angle: float = 0.3, face_numbers=None) -> Tuple[np.ndarray, np.ndarray]:
     """Points and triangles by index, the points shared between faces, as
     a 3MF or a slicer wants: a closed mesh, not loose triangles."""
     net = triangulate(shape, deflection, angle)
@@ -156,6 +156,9 @@ def indexed(shape, deflection: float = 0.05,
     tri = inverse.reshape(-1, 3)
     keep = (tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) \
         & (tri[:, 0] != tri[:, 2])
+    if face_numbers is not None:
+        # Keep the source face aligned even when welding collapsed a triangle.
+        face_numbers.extend(np.asarray(net.number)[net.face[keep]].tolist())
     return points, tri[keep]
 
 

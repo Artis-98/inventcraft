@@ -1,6 +1,12 @@
 {
 "name": "한국어",
 "strings": {
+    "Set Elephant foot to 0 mm to export face colours.": "면 색상을 내보내려면 코끼리 발을 0 mm로 설정하세요.",
+    "Face Appearance...": "면 모양...",
+    "Clear Face Appearance": "면 모양 지우기",
+    "Face appearance: %s": "면 모양: %s",
+    "From body": "본체에서 상속",
+    "Face not found for appearance: %s": "모양에 해당하는 면을 찾을 수 없습니다: %s",
     "Typical length": "일반적인 길이",
     "Typical height": "일반적인 높이",
     "Ball Screw": "볼 스크류",

@@ -36,6 +36,8 @@ def drawn_items(document, moment=None) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
 
     def add(name, shape, look, looks=None, names=None, part=""):
+        if isinstance(looks, BodyLooks) and len(looks) == 1:
+            look, looks = looks[0], None
         if isinstance(looks, BodyLooks):
             look, names = looks.whole, [(n, None) for n in looks.names]
         if isinstance(looks, list):
