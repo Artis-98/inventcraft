@@ -7,14 +7,14 @@
 # InventCraft pack beside the others: INVENTCRAFT_NETGEN_PLAIN names their
 # folder.
 #
-# Run by hand, or by a push to the branch netgen-plain.  It publishes nothing.
+# Run by hand, or by a push to the branch netgen-trial.  It publishes nothing.
 
 name: Netgen without AVX2
 
 on:
   workflow_dispatch:
   push:
-    branches: [netgen-plain]
+    branches: [netgen-trial]
 
 permissions:
   contents: read
