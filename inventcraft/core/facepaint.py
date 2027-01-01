@@ -49,9 +49,16 @@ def _direct(record, members):
     if ref.roles:
         # Never fall back to a nearby face when its maker is gone.
         hits = [m for m in members if m[3].intersection(ref.roles)]
-        if hits:
+        if len(hits) > 1:
+            # one step's face in several pieces: the one most like it by
+            # place and by size, for a flange's rim and the floor of its
+            # boss are both centred on the same axis
+            across = math.sqrt(max(ref.size, 0.0))
             return min(hits, key=lambda m: math.dist(
-                kernel.shape_centre(m[2]), ref.centre))
+                kernel.shape_centre(m[2]), ref.centre)
+                + abs(math.sqrt(max(kernel.face_area(m[2]), 0.0)) - across))
+        if hits:
+            return hits[0]
         return None
     # Imports and older cached bodies may have only a fingerprint.
     group = [m for m in members if m[0].name == record["body"]]
@@ -126,6 +133,15 @@ def _unnamed_copies(document, members, originals):
     return {key: look for key, (_, look) in copies.items()}
 
 
+def _passed_on(looks, face):
+    """The look a copied face takes from its original.  Where one step made
+    several faces under one name, each with its size, the one as large."""
+    for look, size in reversed(looks):
+        if not size or abs(kernel.face_area(face) - size) < 1e-4 * size:
+            return look
+    return None
+
+
 def resolve(document):
     """Direct choices win over inherited ones, then the nearest ancestor."""
     if not getattr(document, "face_appearances", None):
@@ -143,7 +159,9 @@ def resolve(document):
         if not roles:
             unnamed[body.name, i] = hit, look
         for role in roles:
-            inherited[role] = look
+            alone = sum(role in m[3] for m in members) < 2
+            inherited.setdefault(role, []).append(
+                (look, 0.0 if alone else kernel.face_area(face)))
     if unnamed:
         for key, look in _unnamed_copies(document, members, unnamed).items():
             direct.setdefault(key, look)
@@ -154,8 +172,8 @@ def resolve(document):
             for role in sorted(roles):
                 while "@" in role:
                     role = role.rsplit("@", 1)[0]
-                    if role in inherited:
-                        look = inherited[role]
+                    look = _passed_on(inherited.get(role, ()), face)
+                    if look is not None:
                         break
                 if look is not None:
                     break

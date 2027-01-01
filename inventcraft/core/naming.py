@@ -249,12 +249,14 @@ class ShapeRef:
             return cands[0]
         # several carry it (a face a cut split, an edge between two faces
         # that meet more than once): the one most like what was there
-        best, best_gap = cands[0], math.inf
-        for c in cands:
-            gap = math.dist(kernel.shape_centre(c), self.centre)
-            if gap < best_gap:
-                best, best_gap = c, gap
-        return best
+        gaps = [math.dist(kernel.shape_centre(c), self.centre) for c in cands]
+        near = [c for c, gap in zip(cands, gaps) if gap < min(gaps) + 1e-6]
+        if len(near) > 1 and self.size > 0.0:
+            # about one middle, as the rings of a flange are: by size
+            measure = (kernel.face_area if self.kind == "face"
+                       else kernel.edge_length)
+            return min(near, key=lambda c: abs(measure(c) - self.size))
+        return near[0]
 
     # -- matching -----------------------------------------------------------
 
