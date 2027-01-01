@@ -203,6 +203,11 @@ class StartPage(QtWidgets.QWidget):
         layout.setContentsMargins(34, 30, 34, 26)
         layout.setSpacing(14)
 
+        # when Documents could not be used: where the work goes instead
+        self.elsewhere = projects_ui.ElsewhereNote(self.projects)
+        self.elsewhere.changed.connect(self._folder_changed)
+        layout.addWidget(self.elsewhere)
+
         heading = QtWidgets.QLabel("New")
         heading.setStyleSheet("font-size: 19px; font-weight: 600;")
         layout.addWidget(heading)
@@ -382,6 +387,7 @@ class StartPage(QtWidgets.QWidget):
         self.project_button.setToolTip(
             "Project: %s\nDocuments go in %s\n\nClick to switch project."
             % (project.name, project.folder))
+        self.elsewhere.refresh()
         entries = list(project.recent)
 
         for entry in entries:
@@ -507,6 +513,10 @@ class StartPage(QtWidgets.QWidget):
     def remember(self, path: str, doc_type: str = fileformat.PART) -> None:
         self.projects.active().remember(path, doc_type)
         self.refresh()
+
+    def _folder_changed(self) -> None:
+        self.refresh()
+        self.project_changed.emit()
 
     def choose_project(self) -> None:
         dialog = projects_ui.ProjectsDialog(self.projects, self)

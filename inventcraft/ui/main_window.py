@@ -5538,7 +5538,15 @@ class MainWindow(QtWidgets.QMainWindow):
         try:
             written = document.save(path, thumbnail=self._thumbnail())
         except Exception as exc:
-            QtWidgets.QMessageBox.critical(self, "Save failed", str(exc))
+            # a folder closed to us answers with words that do not help
+            from ..core import project as core_project
+            from .projects import trouble_text
+            folder = os.path.dirname(os.path.abspath(path))
+            why = core_project.write_trouble(folder) \
+                if os.path.isdir(folder) else core_project.MISSING
+            QtWidgets.QMessageBox.critical(
+                self, "Save failed", str(exc) + (
+                    "\n\n" + trouble_text(why, folder) if why else ""))
             return False
         if hasattr(document, "held_stamp"):
             # an assembly holds this one too: the file is this window's own
