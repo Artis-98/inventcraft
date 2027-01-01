@@ -23,6 +23,7 @@ import atexit
 import itertools
 import json
 import os
+import queue
 import subprocess
 import sys
 import threading
@@ -132,12 +133,23 @@ class _Worker:
         self.ready = threading.Event()
         self.pending: Dict[int, Future] = {}
         self.lock = threading.Lock()
-        # one line at a time down the pipe, from whichever thread sends it
-        self.write_lock = threading.Lock()
+        self._ops: Dict[int, str] = {}          # what is asked of it, by id
+        # Lines go down the pipe from a thread of their own. The pipe holds
+        # some four kilobytes, and a worker that is loading or building
+        # reads nothing: written from the window's thread, a longer request
+        # stood still, and the window with it, until the worker was done.
+        self._lines: "queue.SimpleQueue[Optional[bytes]]" = queue.SimpleQueue()
         self.alive = True
         self.pid = self.process.pid
         threading.Thread(target=self._read, name="inventcraft-worker-%d" % self.pid,
                          daemon=True).start()
+        threading.Thread(target=self._write,
+                         name="inventcraft-worker-%d-in" % self.pid,
+                         daemon=True).start()
+
+    def doing(self) -> List[str]:
+        """What it has been asked and not answered, for the hang log."""
+        return [self._ops.get(i, "?") for i in list(self.pending)]
 
     @property
     def load(self) -> int:
@@ -160,6 +172,7 @@ class _Worker:
                     continue
                 with self.lock:
                     future = self.pending.pop(message.get("id"), None)
+                    self._ops.pop(message.get("id"), None)
                 if future is None or future.done():
                     continue
                 if message.get("ok"):
@@ -177,6 +190,7 @@ class _Worker:
         with self.lock:
             orphans = list(self.pending.values())
             self.pending.clear()
+            self._ops.clear()
         for future in orphans:
             if not future.done():
                 future.set_exception(WorkerLost(
@@ -187,26 +201,47 @@ class _Worker:
         line = json.dumps({"id": ident, "op": op, "args": args}) + "\n"
         with self.lock:
             self.pending[ident] = future
-        try:
-            with self.write_lock:
-                self.process.stdin.write(line.encode("utf-8"))
-                self.process.stdin.flush()
-        except OSError:
+            self._ops[ident] = op
+        self._lines.put(line.encode("utf-8"))
+        if not self.alive:
+            # gone since it was chosen: nobody else will say so
             self._lost()
 
-    def stop(self) -> None:
-        self.alive = False
+    def _write(self) -> None:
         try:
-            self.process.stdin.close()
-        except OSError:
+            while True:
+                line = self._lines.get()
+                if line is None:
+                    break
+                self.process.stdin.write(line)
+                self.process.stdin.flush()
+        except (OSError, ValueError):
+            self._lost()
+        try:
+            self.process.stdin.close()      # which is how it knows to end
+        except (OSError, ValueError):
             pass
+
+    def leave(self) -> None:
+        """Tell it to end, without waiting for it."""
+        self.alive = False
+        self._lines.put(None)
+        if not self.ready.is_set():
+            # still loading: it would only hear of it once it had
+            self._kill()
+
+    def _kill(self) -> None:
         try:
-            self.process.wait(timeout=2)
+            self.process.kill()
         except Exception:
-            try:
-                self.process.kill()
-            except Exception:
-                pass
+            pass
+
+    def stop(self, timeout: float = 2.0) -> None:
+        self.leave()
+        try:
+            self.process.wait(timeout=max(0.0, timeout))
+        except Exception:
+            self._kill()
 
 
 class Pool:
@@ -260,8 +295,13 @@ class Pool:
     def shutdown(self) -> None:
         with self._lock:
             workers, self._workers = self._workers, []
+        # all told first, and one wait for the lot: one after the other,
+        # eight that were busy kept a closed program around for 16 seconds
         for worker in workers:
-            worker.stop()
+            worker.leave()
+        deadline = time.monotonic() + 2.0
+        for worker in workers:
+            worker.stop(deadline - time.monotonic())
 
     def _reap(self) -> None:
         while True:
